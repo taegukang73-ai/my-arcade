@@ -2,116 +2,233 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>나의 작품 포트폴리오</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>클로드학습자 포트폴리오</title>
+<meta name="description" content="클로드 코드로 만든 게임과 3D 작품 모음. 설치 없이 브라우저에서 바로 실행해 보세요.">
+<meta name="theme-color" content="#0B0B1A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=IBM+Plex+Sans+KR:wght@600&family=Jua&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
+<!-- 아이콘 모음: 아래에서 <use>로 불러 쓴다 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-pad" viewBox="0 0 24 24"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01M17.32 5H6.68a4 4 0 0 0-3.978 3.59C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.702-7.41A4 4 0 0 0 17.32 5z"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0M12 2v10"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+</svg>
+
 <div class="layout">
 
-  <!-- 사이드바 (공통 메뉴) -->
+  <!-- 메뉴: 넓은 화면에서는 왼쪽, 좁은 화면에서는 위쪽 -->
   <aside class="side">
-    <div class="avatar">🧑‍💻</div>
-    <div class="hi">Hi, 클로드학습자!</div>
-    <ul class="menu">
-      <li><a href="#about" class="active"><span class="ic">🏠</span>대시보드</a></li>
-      <li><a href="#works"><span class="ic">🎨</span>작품</a></li>
-      <li><a href="#guestbook"><span class="ic">💬</span>방명록</a></li>
-    </ul>
-    <div class="promo">
-      <div class="big">🌍</div>
-      <b>다음 작품 준비 중</b>
-      <p>나만의 월드(world.html)를<br>만들고 있어요!</p>
+    <div class="brand">
+      <span class="logo"><svg class="ic"><use href="#i-pad"/></svg></span>
+      <div><b>클로드학습자</b><small>바이브코딩 메이커</small></div>
+    </div>
+    <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="menu" aria-label="메뉴"><svg class="ic"><use href="#i-menu"/></svg></button>
+    <nav class="menu" id="menu" aria-label="주 메뉴">
+      <a href="#about" class="active" aria-current="true"><svg class="ic"><use href="#i-grid"/></svg>대시보드</a>
+      <a href="#works"><svg class="ic"><use href="#i-cube"/></svg>작품</a>
+      <a href="#guestbook"><svg class="ic"><use href="#i-chat"/></svg>방명록</a>
+    </nav>
+    <div class="soon">
+      <span>다음 작품 준비 중</span>
+      <b>나만의 월드</b>
+      <small>새로운 3D 월드를 구상하고 있어요.</small>
     </div>
   </aside>
 
-  <main>
-    <!-- 상단 바 -->
-    <div class="top" id="about">
+  <div class="page">
+    <header class="top">
       <h1>Portfolio</h1>
-      <label class="search glass">🔍 <input id="search" type="search" placeholder="작품 검색 (예: 게임, 3D)"></label>
-      <div class="me glass">👤</div>
-    </div>
+      <label class="search">
+        <span class="sr">작품 검색</span>
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input id="search" type="search" placeholder="작품 검색 (예: 게임, 한강)" autocomplete="off">
+      </label>
+    </header>
 
-    <!-- 소개 배너 -->
-    <section class="hero">
-      <div class="char">🧑‍💻</div>
-      <div>
-        <h2>안녕하세요, 클로드학습자입니다!</h2>
-        <p>클로드 코드로 바이브코딩을 배우는 비개발자 메이커예요.<br>
-           아이디어를 말로 설명해서 게임, 3D 공간, 월드를 만들고 있어요.</p>
-        <a class="pill" href="#works">▶ 작품 보러 가기</a>
-      </div>
-      <div class="plant">🪴</div>
-    </section>
+    <main>
+      <!-- 소개 배너 -->
+      <section class="hero" id="about">
+        <div class="hero-text">
+          <span class="badge pink on">게임 · 3D 인터랙티브</span>
+          <h2>안녕하세요, <span>클로드학습자입니다!</span></h2>
+          <p>클로드 코드로 바이브코딩을 배우는 비개발자 메이커예요. 아이디어를 말로 설명해서 게임, 3D 공간, 월드를 만들고 있어요.</p>
+          <a class="btn main" href="#works">작품 보러 가기 <svg class="ic"><use href="#i-arrow"/></svg></a>
+        </div>
+        <div class="hero-pics">
+          <a href="3D_hanriver.html" target="_blank" rel="noopener" aria-label="노을 지는 한강, 3D">
+            <img src="thumbs/hanriver.webp" width="960" height="540" alt="">
+            <span>노을 지는 한강 <i class="pink">3D</i></span>
+          </a>
+          <a href="my-Arcade/game.html" target="_blank" rel="noopener" aria-label="버블 팝 어드벤처, 게임">
+            <img src="thumbs/bubble-pop.webp" width="960" height="540" alt="">
+            <span>버블 팝 어드벤처 <i class="yellow">게임</i></span>
+          </a>
+        </div>
+      </section>
 
-    <!-- 통계 타일 -->
-    <section class="stats">
-      <div class="tile s1"><div class="ic">🎨</div><div class="lb">전체 작품</div><div class="num">3</div><div class="note">게임 · 3D · 월드</div></div>
-      <div class="tile s2"><div class="ic">✅</div><div class="lb">완성</div><div class="num">2</div><div class="note">지금 바로 체험 가능</div></div>
-      <div class="tile s3"><div class="ic">⏳</div><div class="lb">준비 중</div><div class="num">1</div><div class="note">곧 공개 예정</div></div>
-      <div class="tile s4"><div class="ic">💬</div><div class="lb">방명록</div><div class="num" id="gbCount">0</div><div class="note">남겨진 소감</div></div>
-    </section>
+      <!-- 숫자 (script.js가 카드 수를 세어 채운다) -->
+      <section class="stats" aria-label="작품 현황">
+        <div>전체 작품 <b id="nAll">11</b></div>
+        <div>완성 <b id="nDone" class="cyan">10</b></div>
+        <div>준비 중 <b id="nSoon" class="dim">1</b></div>
+        <div>방명록 <b id="gbCount">0</b></div>
+      </section>
 
-    <!-- 작품 -->
-    <section class="works glass" id="works">
-      <div class="panel-h"><h2>작품</h2><span class="chip">카드를 눌러 열어 보세요</span></div>
-      <div class="grid" id="grid">
-
-        <article class="card" data-search="버블 팝 어드벤처 게임 2d 액션 game">
-          <div class="thumb t1"><span class="tag">2D 게임</span>🫧</div>
-          <div class="body">
-            <h3>버블 팝 어드벤처</h3>
-            <p>거품으로 슬라임을 가두고 터뜨려 과일을 모으는 액션 게임. 휴대폰 터치 버튼도 지원해요.</p>
-            <div class="row"><span class="file">my-Arcade/game.html</span>
-              <a class="round" href="my-Arcade/game.html" target="_blank" title="플레이하기">▶</a></div>
+      <!-- 작품: data-cat은 game 또는 3d, data-search는 추가 검색어 -->
+      <section id="works">
+        <div class="works-head">
+          <div>
+            <h2>작품 모음</h2>
+            <p>카드를 누르면 설치 없이 새 탭에서 바로 실행돼요.</p>
           </div>
-        </article>
-
-        <article class="card" data-search="우리 집 3d 둘러보기 아파트 평면도 home">
-          <div class="thumb t2"><span class="tag">3D</span>🏠</div>
-          <div class="body">
-            <h3>우리 집 3D 둘러보기</h3>
-            <p>아파트 평면도를 바탕으로 만든 3D 집. 방을 골라 이동하며 구석구석 볼 수 있어요.</p>
-            <div class="row"><span class="file">my-Arcade/home-3d.html</span>
-              <a class="round" href="my-Arcade/home-3d.html" target="_blank" title="둘러보기">▶</a></div>
+          <div class="filter" role="group" aria-label="작품 분류">
+            <button type="button" data-cat="all" aria-pressed="true">전체</button>
+            <button type="button" data-cat="game" aria-pressed="false">게임</button>
+            <button type="button" data-cat="3d" aria-pressed="false">3D</button>
           </div>
-        </article>
+        </div>
 
-        <article class="card pending" data-search="나만의 월드 world 탐험 준비">
-          <div class="thumb t3"><span class="tag">준비 중</span>🌍</div>
-          <div class="body">
-            <h3>나만의 월드</h3>
-            <p>자유롭게 돌아다니며 탐험하는 가상 세계예요.</p>
-            <div class="row"><span class="file">world.html</span>
-              <a class="round" href="world.html" target="_blank" title="입장하기">▶</a></div>
+        <div class="grid" id="grid">
+          <a class="card big" data-cat="game" data-search="2d 액션 슬라임 bubble" href="my-Arcade/game.html" target="_blank" rel="noopener">
+            <img src="thumbs/bubble-pop.webp" width="960" height="540" alt="">
+            <div class="body">
+              <div class="tags"><span class="badge yellow">게임</span><span class="badge cyan on">대표 작품</span><em>실행 →</em></div>
+              <h3>버블 팝 어드벤처</h3>
+              <p>거품으로 슬라임을 가두고 터뜨려 과일을 모으는 액션 게임</p>
+            </div>
+          </a>
+
+          <a class="card big" data-cat="3d" data-search="풍경 다리 서울 산책" href="3D_hanriver.html" target="_blank" rel="noopener">
+            <img src="thumbs/hanriver.webp" width="960" height="540" alt="">
+            <div class="body">
+              <div class="tags"><span class="badge pink">3D</span><span class="badge pink on">대표 작품</span><em>실행 →</em></div>
+              <h3>노을 지는 한강</h3>
+              <p>노을 속 한강을 드래그로 둘러보는 풍경</p>
+            </div>
+          </a>
+
+          <a class="card" data-cat="game" data-search="대포 턴제 canon" href="canon_game.html" target="_blank" rel="noopener">
+            <img src="thumbs/teapot.webp" width="960" height="540" alt="" loading="lazy">
+            <div class="body">
+              <div class="tags"><span class="badge yellow">게임</span><em>실행 →</em></div>
+              <h3>찻주전자 포격전</h3>
+              <p>바람과 지형을 읽어 토스터 군단을 물리치는 포격 게임</p>
+            </div>
+          </a>
+
+          <a class="card" data-cat="game" data-search="대포 2인 친구 canon" href="canon_game2.html" target="_blank" rel="noopener">
+            <img src="thumbs/steel.webp" width="960" height="540" alt="" loading="lazy">
+            <div class="body">
+              <div class="tags"><span class="badge yellow">게임</span><em>실행 →</em></div>
+              <h3>강철 포대 맞대결</h3>
+              <p>둘이 번갈아 쏘는 2인용 포격 대결</p>
+            </div>
+          </a>
+
+          <a class="card" data-cat="game" data-search="대포 턴제 cannon" href="my-Arcade/game2.html" target="_blank" rel="noopener">
+            <img src="thumbs/cannon.webp" width="960" height="540" alt="" loading="lazy">
+            <div class="body">
+              <div class="tags"><span class="badge yellow">게임</span><span class="badge">PC 권장</span><em>실행 →</em></div>
+              <h3>캐넌 배틀</h3>
+              <p>탱크를 움직이며 적 탱크를 격파하는 포격 게임</p>
+            </div>
+          </a>
+
+          <a class="card" data-cat="game" data-search="3d 섬 모험 animals" href="3D_animals.html" target="_blank" rel="noopener">
+            <img src="thumbs/island.webp" width="960" height="540" alt="" loading="lazy">
+            <div class="body">
+              <div class="tags"><span class="badge yellow">게임</span><em>실행 →</em></div>
+              <h3>물결섬 등대지기</h3>
+              <p>동물 친구를 도와 꺼진 등대를 다시 밝히는 3D 모험</p>
+            </div>
+          </a>
+
+          <a class="card" data-cat="3d" data-search="아파트 인테리어 방 home" href="my-Arcade/home-3d.html" target="_blank" rel="noopener">
+            <img src="thumbs/home.webp" width="960" height="540" alt="" loading="lazy">
+            <div class="body">
+              <div class="tags"><span class="badge pink">3D</span><em>실행 →</em></div>
+              <h3>우리 집 3D 둘러보기</h3>
+              <p>평면도로 만든 3D 집을 방마다 둘러보기</p>
+            </div>
+          </a>
+
+          <a class="card" data-cat="3d" data-search="성탄절 산타 눈 tree christmas" href="my-Arcade/Tree.html" target="_blank" rel="noopener">
+            <img src="thumbs/tree.webp" width="960" height="540" alt="" loading="lazy">
+            <div class="body">
+              <div class="tags"><span class="badge pink">3D</span><em>실행 →</em></div>
+              <h3>크리스마스트리</h3>
+              <p>트리를 돌리고 선물과 별을 눌러 보는 카드</p>
+            </div>
+          </a>
+
+          <a class="card" data-cat="3d" data-search="토스트 프린트 stl toaster" href="toaster.html" target="_blank" rel="noopener">
+            <img src="thumbs/toaster.webp" width="960" height="540" alt="" loading="lazy">
+            <div class="body">
+              <div class="tags"><span class="badge pink">3D</span><em>실행 →</em></div>
+              <h3>2구 토스터기</h3>
+              <p>빵을 굽고 부품을 분해해 보는 토스터 모형</p>
+            </div>
+          </a>
+
+          <a class="card" data-cat="3d" data-search="프린터 출력 stl hook" href="headphone_hook.html" target="_blank" rel="noopener">
+            <img src="thumbs/hook.webp" width="960" height="540" alt="" loading="lazy">
+            <div class="body">
+              <div class="tags"><span class="badge pink">3D</span><em>실행 →</em></div>
+              <h3>책상 끼움식 헤드폰 걸이</h3>
+              <p>책상에 맞춰 크기를 바꾸고 3D 프린트 파일로 저장</p>
+            </div>
+          </a>
+
+          <!-- 완성되면 <a class="card" href="world.html" …>로 바꾸고 그림을 넣는다 -->
+          <div class="card off" data-cat="soon" data-search="world 탐험">
+            <div class="noimg"><svg class="ic"><use href="#i-power"/></svg></div>
+            <div class="body">
+              <div class="tags"><span class="badge">준비 중</span></div>
+              <h3>나만의 월드</h3>
+              <p>다음 작품을 구상하고 있어요. 곧 네온이 켜질 예정이에요.</p>
+            </div>
           </div>
-        </article>
+        </div>
 
-      </div>
-      <p class="nomatch" id="nomatch">검색과 맞는 작품이 없어요.</p>
-    </section>
+        <div class="nomatch" id="nomatch" role="status" hidden>
+          <h3>조건에 맞는 작품이 없어요</h3>
+          <p>다른 검색어를 입력하거나 전체 목록으로 돌아가 보세요.</p>
+          <button class="btn" id="resetBtn" type="button">전체 작품 보기</button>
+        </div>
+      </section>
 
-    <!-- 방명록 -->
-    <section class="guest glass" id="guestbook">
-      <div class="panel-h"><h2>방명록</h2><span class="chip">소감을 남겨 주세요</span></div>
-      <form class="gb-form" id="gbForm">
-        <input id="gbName" type="text" placeholder="닉네임" maxlength="20" required>
-        <textarea id="gbMsg" placeholder="작품을 보고 느낀 점을 자유롭게 적어 주세요" maxlength="300" required></textarea>
-        <button class="pill" type="submit">남기기</button>
-      </form>
-      <ul class="gb-list" id="gbList"></ul>
-    </section>
+      <!-- 방명록 -->
+      <section class="guest" id="guestbook">
+        <h2>방명록</h2>
+        <p class="lead">작품을 둘러본 느낌을 적어 보세요. 글은 지금 쓰는 브라우저에만 저장되고 다른 사람에게는 보이지 않아요.</p>
+        <div class="guest-cols">
+          <form id="gbForm">
+            <label>닉네임 <input id="gbName" type="text" maxlength="20" placeholder="예: 오락실손님" required></label>
+            <label>소감 <textarea id="gbMsg" rows="3" maxlength="300" placeholder="재미있게 본 작품이나 응원 한마디를 남겨 보세요." required></textarea></label>
+            <button class="btn line" type="submit">소감 남기기</button>
+          </form>
+          <ul id="gbList"></ul>
+        </div>
+      </section>
+    </main>
 
-    <!-- 하단 배너 -->
-    <section class="bottom glass">
-      <div class="star">⭐</div>
-      <div><b>다음 작품도 기대해 주세요 ✨</b><span>바이브코딩으로 계속 만들어 가는 중이에요</span></div>
-      <a class="pill" href="#guestbook">응원 남기기</a>
-    </section>
-
-    <footer>© 2026 My Portfolio · Made with Claude Code</footer>
-  </main>
+    <footer>
+      <p>다음 작품도 기대해 주세요. <small>© 2026 클로드학습자 · Made with Claude Code</small></p>
+      <a class="btn" id="cheerBtn" href="#guestbook">응원 남기기</a>
+    </footer>
+  </div>
 </div>
 
 <script src="script.js"></script>
