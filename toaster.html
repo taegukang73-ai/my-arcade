@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D 토스터기</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #b9b4aa; color: #23211e; font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+  canvas { display: block; touch-action: none; cursor: grab; }
+  aside { position: fixed; right: 18px; top: 18px; width: 262px; max-width: calc(100vw - 36px); max-height: calc(100vh - 36px); overflow: auto; box-sizing: border-box; padding: 18px; background: #f7f5f1; border-radius: 6px; font-size: 14px; }
+  h1 { margin: 0 0 14px; font-size: 20px; }
+  button, select { font: inherit; color: inherit; border: 1px solid #b7b1a6; background: #fff; border-radius: 5px; padding: 9px 10px; width: 100%; box-sizing: border-box; cursor: pointer; }
+  button.main { background: #23211e; border-color: #23211e; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 3px solid #c2571a; outline-offset: 1px; }
+  label { display: block; margin: 14px 0 0; } label > * { margin-top: 5px; }
+  input[type=range] { width: 100%; accent-color: #c2571a; }
+  .colors { display: flex; gap: 8px; margin-top: 14px; }
+  .colors button { height: 32px; padding: 0; } .colors button[aria-pressed=true] { outline: 3px solid #c2571a; outline-offset: 1px; }
+  hr { border: 0; border-top: 1px solid #d8d3c9; margin: 16px 0 2px; }
+  #info { margin: 10px 0; line-height: 1.55; color: #56514a; font-size: 13px; }
+  #msg { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; background: #b9b4aa; white-space: pre-line; line-height: 1.7; }
+  #msg[hidden] { display: none; }
+  @media (max-width: 620px) { aside { top: auto; bottom: 10px; right: 10px; left: 10px; width: auto; max-width: none; max-height: 42vh; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "manifold-3d": "https://cdn.jsdelivr.net/npm/manifold-3d@3.0.1/manifold.js"
+} }
+</script>
+</head>
+<body>
+<aside>
+  <h1>2구 토스터기</h1>
+  <button id="toast" class="main">빵 굽기</button>
+  <div class="colors"><button data-c="steel" aria-label="스테인리스" aria-pressed="true" style="background:linear-gradient(120deg,#e8e8e6,#9a9b9b,#dcdcda)"></button>
+    <button data-c="red" aria-label="빨강" aria-pressed="false" style="background:#a32219"></button><button data-c="cream" aria-label="크림" aria-pressed="false" style="background:#eadfc4"></button></div>
+  <label>부품 분해해서 보기<input id="explode" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <hr>
+  <label>3D 프린트 부품<select id="part"></select></label>
+  <label>출력 크기<select id="scale"><option value="1">실물 크기 100%</option><option value="0.75">75%</option><option value="0.5" selected>50%</option></select></label>
+  <p id="info"></p>
+  <button id="save">STL 저장</button>
+</aside>
+<div id="msg">토스터를 조립하는 중…</div>
+<script>
+window.fail = t => { const m = document.getElementById('msg'); if (!m.hidden) m.textContent = t; };
+setTimeout(() => fail('3D 모델을 불러오지 못했습니다.\n인터넷 연결과 브라우저의 하드웨어 가속을 확인한 뒤 새로고침해 주세요.'), 30000);
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import Module from 'manifold-3d';
+const wasm = await Module(); wasm.setup();
+const { Manifold, CrossSection } = wasm, $ = i => document.getElementById(i), { sin, cos, PI, min, max } = Math;
+
+/* ================= 설계 (단위 mm, x 길이, y 폭, z 높이) =================
+   모든 부품은 속이 찬 닫힌 입체(manifold)끼리 더하고 빼서 만든다 */
+const box = (x0, x1, y0, y1, z0, z1) => Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]);
+const cyl = (r, z0, z1, x = 0, y = 0, r2 = r, n = 48) => Manifold.cylinder(z1 - z0, r, r2, n).translate([x, y, z0]);
+const add = (...a) => Manifold.union(a.flat(Infinity)), hull = (...a) => Manifold.hull(a.flat(Infinity));
+const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const corners = (hx, hy, f) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => f.translate([a * hx, b * hy, 0]));
+// 모서리가 둥근 상자: 반길이, 반폭, 평면 모서리 R, 위쪽 라운드 f, 아래쪽 모따기 c
+function rbox(hx, hy, R, z0, z1, f = 0, c = 0) {
+  const p = [[0, z0], [R - c, z0]]; if (c) p.push([R, z0 + c]);
+  if (f) for (let i = 0; i <= 20; i++) p.push([R - f + f * cos(i / 20 * PI / 2), z1 - f + f * sin(i / 20 * PI / 2)]); else p.push([R, z1]);
+  if (f !== R) p.push([0, z1]);
+  return hull(corners(hx - R, hy - R, Manifold.revolve([p], 112)));
+}
+const toEnd = m => m.rotate([90, 0, 90]).translate([138.5, 0, 0]);    // 평평하게 그린 조작판을 앞면에 세운다: (u, v, w) → (y, z, x)
+const SLOT_X = -12, SLOT_Y = 27, STEM = [-26, 135], TRAVEL = 75;
+
+// 1. 몸체: 두께 3mm 껍데기 + 투입구 + 조작판 자리
+let shell = rbox(140, 82.5, 38, 14, 190, 28).subtract(rbox(137, 79.5, 35, 0, 187, 25));
+shell = shell.subtract(add([-1, 1].map(s => rboxSlot(s, 2.3, 170, 200))));
+function rboxSlot(s, grow, z0, z1) { return rbox(75 + grow, 17 + grow, 9 + grow, z0, z1).translate([SLOT_X, s * SLOT_Y, 0]); }
+const groove = z => box(-200, 200, -200, 200, z, z + 1.5).subtract(rbox(139.2, 81.7, 37.2, 0, 180));
+shell = shell.subtract(add(groove(27), groove(31)))
+  .subtract(toEnd(rbox(42.3, 61.3, 10.3, 0, 10).translate([0, 97, 0])))
+  .subtract(toEnd(box(STEM[0] - 3.6, STEM[0] + 3.6, 55, 140, -6, 6)));
+
+// 2. 투입구 테두리: 몸체 구멍에 끼우는 턱이 있다
+const collar = add(hull([-1, 1].map(s => rbox(82, 24, 16, 190, 193, 1.6).translate([SLOT_X, s * SLOT_Y, 0]))), [-1, 1].map(s => rboxSlot(s, 2, 184.5, 191)))
+  .subtract(add([-1, 1].map(s => add(rboxSlot(s, 0, 180, 200), hull(rboxSlot(s, 0, 191.4, 191.5), rboxSlot(s, 1.8, 193.2, 193.4))))));
+
+// 3. 받침: 발, 통풍구, 트레이 입구, 내부틀 기둥, 전선 구멍
+const vents = range(11, i => [-1, 1].map(s => hull(cyl(2.2, 0, 9, -75 + i * 15, s * 12), cyl(2.2, 0, 9, -75 + i * 15, s * 44)))).flat();
+const POSTS = [[-88, -63], [-88, 63], [62, -63], [62, 63]];
+let base = rbox(142, 84.5, 40, 4, 14, 0, 2.5).subtract(rbox(138, 80.5, 36, 7, 20));
+base = add(base, rbox(136.6, 79.1, 34.6, 13, 20).subtract(rbox(133.6, 76.1, 31.6, 0, 30)), box(-98, 98, 77, 81, 7, 14), box(-98, 98, -81, -77, 7, 14), box(134.5, 139, -40, 40, 7, 14), box(-139, -134.5, -40, 40, 7, 14),
+  POSTS.map(([x, y]) => cyl(4.6, 6, 14.9, x, y)));
+base = base.subtract(add(vents, box(-150, -120, -57, 57, 7, 13.2), POSTS.map(([x, y]) => [cyl(1.5, 0, 20, x, y), cyl(3.4, 0, 6.2, x, y)]),
+  cyl(3.6, 0, 40, 0, 0).rotate([90, 0, 0]).translate([95, 105, 10])));
+const feet = add(corners(108, 56, add(cyl(9, 1, 4.5), cyl(8, 0, 1.01, 0, 0, 9))));
+
+// 4. 부스러기 트레이
+const tray = add(box(-137, 82, -56, 56, 7.3, 8.8), box(-137, 82, -56, -54.4, 7.3, 12.4), box(-137, 82, 54.4, 56, 7.3, 12.4), box(80.4, 82, -56, 56, 7.3, 12.4),
+  rbox(3, 55, 2.6, 5, 12.9, 1.2).translate([-145, 0, 0]), box(-143, -135, -52, 52, 7.3, 11), rbox(5, 20, 4.5, 7.4, 10.8, 1.2).translate([-151, 0, 0]));
+
+// 5. 내부틀: 열선판 3장, 빵 가이드, 레일 홈
+let frame = box(-96, 70, -67, 67, 15, 18).subtract(add(range(2, s => range(9, i => box(-88 + i * 17, -75 + i * 17, s ? 6 : -48, s ? 48 : -6, 10, 20))).flat(),
+  POSTS.map(([x, y]) => cyl(1.9, 10, 20, x, y))));
+frame = add(frame, box(-96, -93, -54, 54, 17, 172), box(67, 70, -54, 54, 17, 172)).subtract(add([-1, 1].map(s => box(60, 75, s * SLOT_Y - 4, s * SLOT_Y + 4, 24, 200))));
+const plates = add([-52, 0, 52].map(y => box(-94, 68, y - 1.5, y + 1.5, 17, 172)));
+const faces = [[-52, 1], [0, -1], [0, 1], [52, -1]];                   // 열선이 보이는 네 면
+const rib = (x, y, s) => hull(box(x - .8, x + .8, y + min(0, s * 1.6), y + max(0, s * 1.6), 17, 171), box(x - .8, x + .8, y + min(0, s * 7), y + max(0, s * 7), 17, 163));
+frame = add(frame, faces.map(([y, s]) => range(10, i => rib(-84 + i * 16, y, s))));
+const heater = add(faces.map(([y, s]) => { const a = y + s * 1.4, b = y + s * 2.4, y0 = min(a, b), y1 = max(a, b);
+  return range(11, i => [box(-88, 62, y0, y1, 38 + i * 11, 40 + i * 11), i < 10 ? box(i % 2 ? -88 : 60, i % 2 ? -86 : 62, y0, y1, 38 + i * 11, 51 + i * 11) : []]).flat(2); }).flat());
+
+// 6. 빵 받침대: 레버와 함께 오르내린다
+const carriage = add([-1, 1].map(s => [box(-80, 106, s * SLOT_Y - 2.5, s * SLOT_Y + 2.5, 105, 110), range(8, i => box(-76 + i * 18, -73 + i * 18, s * SLOT_Y - 9, s * SLOT_Y + 9, 105, 110))]).flat(2),
+  box(104, 110, -33, 33, 105, 143)).subtract(add(box(100, 115, -29, -23, 132, 138), box(100, 115, -14, 27, 115, 137)));
+
+// 7. 레버
+const ballAt = (r, x, y, z) => Manifold.sphere(r, 32).translate([x, y, z]);
+const lever = add(box(103.5, 150, STEM[0] - 2.7, STEM[0] + 2.7, STEM[1] - 2.7, STEM[1] + 2.7),
+  hull([[-1, -1], [-1, 1], [1, -1], [1, 1]].flatMap(([a, b]) => [ballAt(3.5, 150, STEM[0] + a * 10, STEM[1] + b * 3), ballAt(3.5, 163, STEM[0] + a * 12, STEM[1] + b * 3.5)])))
+  .subtract(add(range(5, i => box(152 + i * 2.6, 153 + i * 2.6, -60, 0, STEM[1] + 6.3, STEM[1] + 12))));
+
+// 8. 조작판: 숫자, 눈금, 아이콘까지 입체로
+const DIAL = [14, 128], BTN = [90, 72, 54], face = 3;
+const stroke = (pts, w = 1, z0 = face - .4, z1 = face + .5) => range(pts.length - 1, i => hull(cyl(w / 2, z0, z1, ...pts[i], w / 2, 12), cyl(w / 2, z0, z1, ...pts[i + 1], w / 2, 12)));
+const DIGIT = { 1: [[-.6, 1.4], [.2, 2.2], [.2, -2.2]], 2: [[-1.2, 1.4], [-.6, 2.1], [.6, 2.1], [1.2, 1.3], [1, .3], [-1.3, -2.1], [1.3, -2.1]], 3: [[-1.2, 2.1], [1.1, 2.1], [0, .5], [1, .1], [1.2, -1], [.6, -2], [-.6, -2.1], [-1.3, -1.5]],
+  4: [[.6, -2.2], [.6, 2.2], [-1.4, -.8], [1.4, -.8]], 5: [[1.1, 2.1], [-1, 2.1], [-1.1, .4], [.4, .5], [1.2, -.4], [1, -1.6], [.2, -2.1], [-1.2, -1.8]], 6: [[.8, 2.1], [-.6, 1], [-1.2, -.6], [-.8, -1.9], [.3, -2.2], [1.2, -1.3], [.9, -.2], [-.2, .1], [-1, -.5]] };
+let panel = rbox(42, 61, 10, 0, face, .8).translate([0, 97, 0])
+  .subtract(add(box(STEM[0] - 3.6, STEM[0] + 3.6, 55, 140, -1, 9), cyl(3.2, -1, 9, ...DIAL), BTN.map(v => rbox(15.3, 5.8, 3.3, 1.5, 9).translate([14, v, 0]))));
+const angle = i => (210 - i * 48) * PI / 180;
+const marks = add(range(6, i => stroke(DIGIT[i + 1].map(([x, y]) => [DIAL[0] + cos(angle(i)) * 22 + x, DIAL[1] + sin(angle(i)) * 21 + y]), .8)).flat(),
+  range(26, i => { const a = angle(i / 5), l = i % 5 ? 16.2 : 17; return stroke([[DIAL[0] + cos(a) * 15, DIAL[1] + sin(a) * 15], [DIAL[0] + cos(a) * l, DIAL[1] + sin(a) * l]], i % 5 ? .5 : .9); }).flat(),
+  range(5, i => stroke([[-36, 64 + i * 16], [i % 2 ? -34 : -32.5, 64 + i * 16]], .8)).flat());
+const rim = rbox(41, 60, 9, face - 1, face + .7).subtract(rbox(39.8, 58.8, 7.8, 0, 9)).translate([0, 97, 0]);
+const leds = add(BTN.map(v => cyl(1.4, face - .5, face + .8, -8, v)));
+panel = toEnd(panel);
+
+// 9. 굽기 조절 다이얼과 버튼
+const knobAt = m => toEnd(m.translate([...DIAL, 0]));
+const knob = knobAt(add(cyl(13, face + .4, 13.5), cyl(13, 13.5, 15, 0, 0, 11.5), cyl(2.9, .3, face + 1)).subtract(add(range(36, i => cyl(.75, 5, 20, cos(i * PI / 18) * 13.2, sin(i * PI / 18) * 13.2, .75, 10)), cyl(9.2, 14.2, 20))));
+const pointer = knobAt(hull(cyl(.8, 14, 15.1, -3.5, 2, .8, 16), cyl(.8, 14, 15.1, -7.4, 4.27, .8, 16)));
+const ring = (r, v) => cyl(r + .4, 5.8, 6.4, 14, v).subtract(cyl(r - .4, 5, 7, 14, v));
+const caps = add(BTN.map(v => rbox(15, 5.5, 3, 1.5, 6, 1).translate([14, v, 0])));
+const iconZ = (pts, w = .8) => stroke(pts, w, 5.6, 6.4);
+const icons = add(ring(2.8, BTN[0]), iconZ([[12.2, BTN[0] - 1.8], [15.8, BTN[0] + 1.8]]),                                          // 취소
+  range(3, i => iconZ(range(9, k => [11.5 + i * 2.5 + sin(k * .8) * .6, BTN[1] - 2.8 + k * .7]))).flat(),                              // 데우기
+  range(3, i => { const a = i * PI / 3 + PI / 2; return iconZ([[14 - cos(a) * 3.3, BTN[2] - sin(a) * 3.3], [14 + cos(a) * 3.3, BTN[2] + sin(a) * 3.3]], .7); }).flat());   // 해동
+
+// 10. 식빵
+const outline = (() => { const p = []; for (let i = 0; i <= 16; i++) p.push([30 + 29 * cos(-.55 + i / 16 * 2.35), 88 + 24 * sin(-.55 + i / 16 * 2.35)]); return [[-51, 0], [51, 0], [53, 4], ...p.filter(q => q[0] > 1), [0, 106], ...p.filter(q => q[0] > 1).reverse().map(([x, y]) => [-x, y]), [-53, 4]]; })();
+const sect = new CrossSection([outline]), slab = (d, t) => sect.offset(d, 'Round', 2, 40).extrude(t).translate([0, 0, -t / 2]);
+const loaf = m => m.rotate([90, 0, 0]);
+const crust = loaf(add(hullSlices())), crumb = loaf(slab(-3.2, 20.6));
+function hullSlices() { return range(9, i => slab(-3.4 * (1 - cos(i / 8 * PI / 2)), 13.4 + 6.4 * sin(i / 8 * PI / 2))); }
+
+/* 부품 목록: layers = 화면 재질별 입체, print = 출력할 때 눕히는 회전, out = 분해 방향 */
+const PARTS = [
+  { id: 'body', name: '몸체', layers: [[shell, 'body']], print: [180, 0, 0], out: [0, 0, 190], tip: '뒤집어서 출력하세요. 둥근 윗모서리에는 서포트가 필요합니다.' },
+  { id: 'collar', name: '투입구 테두리', layers: [[collar, 'chrome']], print: [180, 0, 0], out: [0, 0, 260], tip: '윗면을 바닥에 대고 서포트 없이 출력합니다.' },
+  { id: 'frame', name: '내부틀과 열선판', layers: [[frame, 'zinc'], [plates, 'mica'], [heater, 'coil']], print: [0, 0, 0], out: [0, 0, 20], tip: '세운 자세 그대로 출력합니다. 열선은 모양만 재현한 것입니다.' },
+  { id: 'carriage', name: '빵 받침대', layers: [[carriage, 'zinc']], print: [0, 0, 0], out: [150, 0, 20], move: true, tip: '내부틀 위에서 내려 끼운 뒤 레버를 꽂으면 홈을 따라 오르내립니다.' },
+  { id: 'lever', name: '레버', layers: [[lever, 'black']], print: [0, 90, 0], out: [310, 0, 20], move: true, tip: '손잡이를 바닥에 대고 출력합니다. 둥근 모서리에 서포트를 켜세요.' },
+  { id: 'panel', name: '조작판', layers: [[panel, 'black'], [toEnd(marks), 'white'], [toEnd(rim), 'chrome'], [toEnd(leds), 'led']], print: [0, -90, 0], out: [215, 0, 190], tip: '앞면이 위를 보게 출력합니다. 숫자는 0.5mm 돌출입니다.' },
+  { id: 'knob', name: '굽기 조절 다이얼', layers: [[knob, 'black'], [pointer, 'white']], print: [0, 90, 0], out: [265, 0, 190], tip: '앞면을 바닥에 대고 출력합니다. 오목한 가운데는 짧은 브리지로 메워집니다.' },
+  { id: 'buttons', name: '버튼 3개', layers: [[toEnd(caps), 'button'], [toEnd(icons), 'dark']], print: [0, -90, 0], out: [265, 0, 190], tip: '조작판 홈에 접착합니다.' },
+  { id: 'base', name: '받침', layers: [[base, 'black'], [feet, 'rubber']], print: [0, 0, 0], out: [0, 0, -90], tip: '발 사이의 바닥면에 서포트가 필요합니다.' },
+  { id: 'tray', name: '부스러기 트레이', layers: [[tray, 'zinc']], print: [0, 0, 0], out: [-190, 0, -90], tip: '받침 옆 입구로 밀어 넣습니다. 손잡이 아래에 서포트가 필요합니다.' },
+  { id: 'bread', name: '식빵 (1장)', layers: [[crust, 'crust'], [crumb, 'crumb']], print: [90, 0, 0], out: [0, 0, 330], move: true, copies: [[SLOT_X, -SLOT_Y, 110.3], [SLOT_X, SLOT_Y, 110.3]], tip: '눕혀서 출력합니다.' },
+];
+const whole = p => p.solid ??= add(p.layers.map(l => l[0]));
+function exportTris(p, scale) {   // 출력 자세로 눕히고 바닥 z=0에 맞춘 삼각형
+  const m = whole(p).rotate(p.print).scale(scale), b = m.boundingBox(), g = m.getMesh(), v = g.vertProperties, n = g.numProp, t = g.triVerts, out = new Float32Array(t.length * 3);
+  for (let i = 0; i < t.length; i++) for (let k = 0; k < 3; k++) out[i * 3 + k] = v[t[i] * n + k] - b.min[k];
+  return { out, size: b.max.map((x, k) => x - b.min[k]), volume: m.volume() };
+}
+function toSTL(o) {
+  const n = o.length / 9, d = new DataView(new ArrayBuffer(84 + n * 50)); d.setUint32(80, n, true);
+  for (let i = 0; i < n; i++) { const p = o.subarray(i * 9, i * 9 + 9), u = [0, 1, 2].map(k => p[3 + k] - p[k]), v = [0, 1, 2].map(k => p[6 + k] - p[k]);
+    const c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...c) || 1; let a = 84 + i * 50;
+    for (const x of c) { d.setFloat32(a, x / l, true); a += 4; } for (const x of p) { d.setFloat32(a, x, true); a += 4; } }
+  return d.buffer;
+}
+
+/* ================= 화면 ================= */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#b9b4aa');
+{ // 스튜디오 조명: 금속에 비칠 밝은 판들
+  const s = new THREE.Scene(), b = (c, k, w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); s.add(m); };
+  b('#a9a49b', 1.05, 40, 24, 40, 0, 6, 0); b('#8a6a4c', .75, 40, .2, 40, 0, -4, 0); b('#fff6ea', 9, 14, .2, 9, -2, 15, 1); b('#eaf2ff', 7, .2, 11, 13, -17, 5, 3); b('#ffe8cc', 3.5, .2, 9, 5, 17, 4, -6); b('#fff', 4.5, 13, 9, .2, 3, 5.5, 17); b('#242220', 1, .5, 9.4, .3, 3.4, 5.5, 16.7); b('#fff3e2', 4, .2, 8, 8, 18, 5, 6); b('#1b1a19', 1, .3, 12, 2, -16.5, 5, 3); b('#141312', 1, 12, 5, .2, -6, 1, -17);
+  const p = new THREE.PMREMGenerator(renderer); scene.environment = p.fromScene(s, .012).texture; scene.environmentIntensity = .8; p.dispose();
+}
+const camera = new THREE.PerspectiveCamera(30, 1, 10, 6000), controls = new OrbitControls(camera, renderer.domElement);
+Object.assign(controls, { enableDamping: true, dampingFactor: .07, minDistance: 180, maxDistance: 2200, maxPolarAngle: 1.62 });
+const key = new THREE.DirectionalLight('#fff1dd', 2.3); key.position.set(-330, 620, 330); key.castShadow = true; key.shadow.mapSize.set(4096, 4096); key.shadow.radius = 5; key.shadow.normalBias = .8; key.shadow.bias = -.0004;
+Object.assign(key.shadow.camera, { left: -480, right: 480, top: 480, bottom: -480, near: 100, far: 1500 }); scene.add(key);
+
+const NOISE = `float h3(vec3 p){ p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
+const U = { toast: { value: 0 }, brush: { value: 1 } };
+function detail(m, color, rough = '') {   // 물체 좌표를 이용한 표면 무늬
+  m.onBeforeCompile = s => { Object.assign(s.uniforms, { uToast: U.toast, uBrush: U.brush });
+    s.vertexShader = 'varying vec3 vP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position;');
+    s.fragmentShader = 'varying vec3 vP; uniform float uToast, uBrush;\n' + NOISE + '\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + color).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + rough); };
+  m.customProgramCacheKey = () => color + rough;   // 재질마다 셰이더를 따로 만든다
+  return m;
+}
+const M = (color, roughness, metalness = 0, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness, metalness, ...o });
+// 헤어라인: 옆면은 가로 방향, 윗면은 길이 방향. 멀어지면 흐려져 지글거리지 않는다
+const streak = `float bt = smoothstep(166., 184., vP.z), bs = vP.x + vP.y, bw = max(fwidth(vP.z), fwidth(vP.y));
+  float br = mix(n3(vec3(bs * .02, vP.z * 3., 1.)) * .6 + n3(vec3(bs * .05, vP.z * 8., 5.)) * .4, n3(vec3(vP.x * .02, vP.y * 3., 9.)) * .6 + n3(vec3(vP.x * .05, vP.y * 8., 3.)) * .4, bt);
+  br = mix(br, .5, smoothstep(.12, .7, bw) * .75);`;
+
+const mats = {
+  body: detail(M('#dededb', .2, 1), streak + 'diffuseColor.rgb *= mix(1., .9 + br * .16, uBrush);', 'roughnessFactor += (br * .2) * uBrush;'),
+  chrome: M('#e4e4e2', .07, 1), zinc: M('#a9abab', .38, .9), mica: detail(M('#a99d86', .75), 'diffuseColor.rgb *= .8 + n3(vP * .35) * .35;'),
+  coil: new THREE.MeshStandardMaterial({ color: '#6d6660', roughness: .5, metalness: .7, emissive: '#ff3a08', emissiveIntensity: 0 }),
+  black: detail(M('#1c1c1d', .42), 'diffuseColor.rgb *= .92 + n3(vP * 6.) * .16;', 'roughnessFactor += n3(vP * 4.) * .1;'), rubber: M('#121212', .9), white: M('#eceae4', .5), dark: M('#2a2a2a', .5), button: M('#c4c3bf', .34, .75),
+  led: new THREE.MeshStandardMaterial({ color: '#54301f', emissive: '#ff6a1a', emissiveIntensity: 0 }),
+  crust: detail(M('#a8642c', .9), 'diffuseColor.rgb *= (.75 + n3(vP * .25) * .5) * mix(1., .62, uToast);'),
+  crumb: detail(M('#f0dcb0', .95), `{ float a = n3(vP * .09) * .6 + n3(vP * .3) * .3 + n3(vP * 1.1) * .2, e = smoothstep(26., 56., length(vec2(vP.x, vP.z - 55.)));
+    diffuseColor.rgb *= .86 + n3(vP * .8) * .22; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .17, .045), clamp((a * .9 + e * .35) * uToast, 0., .9)); diffuseColor.rgb *= 1. - smoothstep(.72, .85, n3(vP * vec3(.7, .7, .55))) * .28; }`),
+};
+const root = new THREE.Group(); root.rotation.x = -PI / 2; scene.add(root);   // 설계의 z(위)를 화면의 y(위)로
+for (const p of PARTS) {
+  p.group = new THREE.Group(); root.add(p.group);
+  for (const [m, mat] of p.layers) {
+    const g = m.getMesh(), n = g.numProp, a = new Float32Array(g.numVert * 3); for (let i = 0; i < g.numVert; i++) a.set(g.vertProperties.subarray(i * n, i * n + 3), i * 3);
+    let geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(a, 3)); geo.setIndex(new THREE.BufferAttribute(g.triVerts, 1)); geo = toCreasedNormals(geo, .42);
+    for (const c of p.copies ?? [[0, 0, 0]]) { const o = new THREE.Mesh(geo, mats[mat]); o.position.set(...c); o.castShadow = o.receiveShadow = true; o.userData.part = p; p.group.add(o); }
+  }
+}
+{ // 나무 식탁
+  const c = document.createElement('canvas'); c.width = c.height = 1024; const g = c.getContext('2d'); let s = 7; const r = () => (s = s * 16807 % 2147483647) / 2147483647;
+  for (let b = 0; b < 5; b++) { const y0 = b * 205; g.fillStyle = `hsl(${25 + r() * 4} ${27 + r() * 6}% ${27 + r() * 6}%)`; g.fillRect(0, y0, 1024, 205);
+    for (let i = 0; i < 230; i++) { const y = y0 + r() * 203, a = r() * 6, w = r() * 5; g.strokeStyle = r() < .6 ? `rgba(40,22,10,${r() * .2})` : `rgba(205,165,125,${r() * .09})`; g.lineWidth = .5 + r() * 1.8; g.beginPath();
+      for (let x = 0; x <= 1024; x += 32) g.lineTo(x, Math.min(y0 + 203, Math.max(y0 + 1, y + sin(x * PI / 512 + a) * w))); g.stroke(); }
+    g.fillStyle = 'rgba(20,10,4,.75)'; g.fillRect(0, y0 + 203, 1024, 2); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 5); t.anisotropy = 12;
+  const fade = new THREE.MeshPhysicalMaterial({ map: t, roughness: .42, transparent: true });
+  fade.onBeforeCompile = k => { k.vertexShader = 'varying vec2 vT;\n' + k.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvT = position.xy;'); k.fragmentShader = 'varying vec2 vT;\n' + k.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= 1. - smoothstep(700., 1700., length(vT));'); };
+  const table = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600), fade); table.rotation.x = -PI / 2; table.receiveShadow = true; scene.add(table);
+  const d = document.createElement('canvas'); d.width = d.height = 256; const e = d.getContext('2d'); e.filter = 'blur(13px)'; e.fillStyle = '#000'; e.fillRect(38, 38, 180, 180);
+  const ao = new THREE.Mesh(new THREE.PlaneGeometry(390, 238), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(d), transparent: true, opacity: .8, depthWrite: false, toneMapped: false })); ao.rotation.x = -PI / 2; ao.position.y = .4; scene.add(ao); scene.userData.ao = ao;
+}
+const cord = new THREE.Group(); scene.add(cord);
+{ // 전원선과 플러그 (출력 부품 아님)
+  const m = (g, a, x, y, z) => { const o = new THREE.Mesh(g, a); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; cord.add(o); return o; };
+  const path = new THREE.CatmullRomCurve3([[95, 10, -78], [95, 10, -100], [92, 5, -132], [55, 3.4, -190], [-60, 3.4, -205], [-150, 3.4, -165], [-225, 3.4, -190], [-262, 7, -170], [-268, 14, -152]].map(p => new THREE.Vector3(...p)));
+  m(new THREE.TubeGeometry(path, 160, 3.2, 14), mats.rubber, 0, 0, 0);
+  range(6, i => { m(new THREE.TorusGeometry(4.6 - i * .25, 1.1, 8, 20), mats.rubber, 95, 10, -87 - i * 2.6); });
+  const pl = new THREE.Group(); pl.position.set(-268, 19, -152); pl.rotation.y = -.25; cord.add(pl); const c = (r, r2, h, z, a, x = 0) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r2, h, 36).rotateX(PI / 2), a); o.position.set(x, 0, z); o.castShadow = true; pl.add(o); };
+  c(18.5, 15, 24, 14, mats.black); c(18.5, 18.5, 9, 30, mats.black); for (const s of [-1, 1]) { c(2.4, 2.4, 19, 43, mats.chrome, s * 9.5); }
+}
+const fireL = [-SLOT_Y, SLOT_Y].map(y => { const l = new THREE.PointLight('#ff5a18', 0, 118, 1.3); l.position.set(SLOT_X, y, 95); root.add(l); return l; });
+
+/* ================= 조작 ================= */
+let state = 'up', timer = 0, lift = 1, vel = 0, heat = 0, explode = 0, wide = 0;
+function start() { if (state !== 'up') { state = 'up'; timer = 0; } else { state = 'down'; timer = 9; U.toast.value = 0; } label(); }
+const label = () => { $('toast').textContent = state === 'up' ? '빵 굽기' : '바로 꺼내기'; };
+$('toast').onclick = start;
+$('explode').oninput = e => { wide = +e.target.value; };
+const COLORS = { steel: ['#dededb', 1, .2, 0, 1], red: ['#8e1710', 0, .32, 1, 0], cream: ['#e6d8b6', 0, .34, 1, 0] };
+document.querySelectorAll('[data-c]').forEach(b => { b.onclick = () => { const [c, metal, rough, coat, brush] = COLORS[b.dataset.c]; Object.assign(mats.body, { metalness: metal, roughness: rough, clearcoat: coat, clearcoatRoughness: .05 }); mats.body.color.set(c); mats.body.needsUpdate = true; U.brush.value = brush;
+  document.querySelectorAll('[data-c]').forEach(o => o.setAttribute('aria-pressed', o === b)); }; });
+$('part').innerHTML = PARTS.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+let current;
+function info() { const p = PARTS.find(q => q.id === $('part').value); current = { p, ...exportTris(p, +$('scale').value) };
+  $('info').textContent = `${current.size.map(v => v.toFixed(1)).join(' × ')} mm, PLA 최대 ${Math.max(1, Math.round(current.volume * .00124))} g. ${p.tip}`; }
+$('part').onchange = $('scale').onchange = info; info();
+$('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([toSTL(current.out)], { type: 'model/stl' })); a.download = `toaster_${current.p.id}_${$('scale').value * 100}.stl`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); };
+const ray = new THREE.Raycaster(); let down = [0, 0];   // 레버를 직접 눌러도 작동
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => { if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
+  const h = ray.intersectObject(root, true)[0]; if (h?.object.userData.part?.id === 'lever') start(); });
+
+function resize() { renderer.setPixelRatio(min(devicePixelRatio || 1, 2)); renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 46 : 30;
+  frameView(); }
+// 패널을 피해 화면을 옮기고, 분해하면 전체가 보이도록 넓힌다
+function frameView() { camera.zoom = 1 / (1 + explode * 1.5); camera.setViewOffset(innerWidth, innerHeight, innerWidth > 620 ? 140 : 0, -explode * innerHeight * .2, innerWidth, innerHeight); camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize(); camera.position.set(500, 370, 610); controls.target.set(5, 98, 0); controls.update();
+function update(dt) {
+  if (state === 'down') { timer -= dt; lift = max(0, lift - dt * 3.2); vel = 0; if (lift === 0) U.toast.value = min(1, U.toast.value + dt / 8); if (timer <= 0) { state = 'up'; vel = 0; label(); } }
+  else { vel += ((1 - lift) * 260 - vel * 13) * dt; lift = min(1.04, lift + vel * dt); }   // 용수철처럼 튀어 오른다
+  heat += ((state === 'down' && lift < .05 ? 1 : 0) - heat) * min(1, dt * 1.6);
+  mats.coil.emissiveIntensity = heat * 5; mats.led.emissiveIntensity = heat * 3; fireL.forEach(l => { l.intensity = heat * 2600; });
+  if (Math.abs(wide - explode) > .0005) { explode += (wide - explode) * min(1, dt * 8); frameView(); }
+  for (const p of PARTS) { const k = explode; p.group.position.set(p.out[0] * k, p.out[1] * k, (p.out[2] + 105) * k - (p.move ? (1 - lift) * TRAVEL : 0)); }
+  cord.visible = explode < .02; scene.userData.ao.material.opacity = .8 * max(0, 1 - explode * 6); controls.update();
+}
+let last = 0;
+function loop(t) { update(min(.03, (t - last) / 1000)); last = t; renderer.render(scene, camera); }
+$('msg').hidden = true;
+/*TEST*/
+renderer.setAnimationLoop(loop);
+</script>
+</body>
+</html>

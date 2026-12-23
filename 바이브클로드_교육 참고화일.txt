@@ -1,0 +1,103 @@
+https://go.kit.ai.kr/1222
+pin 1222
+
+
+[PowerShell 입력]
+winget install Microsoft.PowerShell; winget install Git.Git; winget install OpenJS.NodeJS.LTS; winget install Anthropic.ClaudeCode
+
+[VS Code 옵션켜서 설치]
+winget install -e --id Microsoft.VisualStudioCode --override '/VERYSILENT /SP- /MERGETASKS="addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath,!runcode"'
+
+[PowerShell 7에서 버젼 확인하기]
+pwsh --version; git --version; node --version; npm --version; claude --version
+
+VS Code는 --override 옵션으로 우클릭 메뉴와 PATH를 함께 켜서 설치합니다.
+모든 실습은 폴더 만들기 → Code(으)로 열기 → 하단 터미널에서 claude 실행 순서로 시작합니다.
+
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+
+[VS code내]
+/clear
+
+필요시 모델 교환
+
+[스네이크] 
+스네이크 2D 웹 게임을 HTML Canvas 단일 파일 game.html로 만들어줘.
+방향키로 이동하고 먹이를 먹으면 꼬리가 길어지며 점수가 오르게 해줘.
+벽이나 자기 몸에 닿으면 게임오버와 재시작 버튼을 띄우고, 완성되면 브라우저에서 열어줘.
+
+[테트리스] 
+테트리스 게임을 HTML Canvas 단일 파일 game.html로 만들어줘.
+방향키 이동과 회전, 스페이스바 즉시 내리기, 다음 블록 미리보기, 줄 삭제 점수를 넣어줘.
+게임오버 시 최종 점수와 재시작 버튼을 띄우고, 완성되면 브라우저에서 열어줘.
+
+[갤러그] 
+갤러그 스타일 2D 슈팅 게임을 HTML Canvas 단일 파일 game.html로 만들어줘.
+좌우 방향키 이동, 스페이스바 발사, 위에서 내려오는 적 우주선과 점수, 목숨 3개를 넣어줘.
+게임오버 시 재시작 버튼을 띄우고, 완성되면 브라우저에서 열어줘.
+
+
+옛날 게임 버블버블 2D 웹 게임을 HTML Canvas 단일 파일 game.html로 만들어줘.
+방향키로 이동하고 아이템을 먹으며  적들을 피해다녀야되
+게임오버와 재시작 버튼을 띄우고, 완성되면 브라우저에서 열어줘.
+
+
+옛날 게임 포트리스 웹 게임을 HTML Canvas 단일 파일 game2.html로 만들어줘.
+마우스로 방향키와  세가 조정해서  적을 향해서   공격할 수 있도록 해줘 
+게임오버와 재시작 버튼을 띄우고, 완성되면 브라우저에서 열어줘.
+
+동네 도서관
+3D로 동네 도서관을 걸어 다니며 둘러보는 웹페이지를 만들어줘.
+- index.html 하나로 만들고, three.js는 CDN에서 불러온다. 더블클릭으로 바로 열린다.
+- 1인칭 시점. 화면을 클릭하면 시작하고, W A S D로 걷고 마우스로 둘러본다.
+- 서가 여러 줄, 열람 책상, 안내 데스크, 큰 창가 자리가 있다.
+- 서가 가까이 가면 그 서가의 분류(문학, 역사, 과학, 어린이)가 화면에 뜬다. 따뜻한 조명과 나무 바닥.
+
+우리 집
+3D로 우리 집을 둘러보는 웹페이지를 만들어줘.
+- index.html 하나로 만들고, three.js는 CDN에서 불러온다. 더블클릭으로 바로 열린다.
+- 거실, 주방, 방 두 개, 욕실이 있는 아파트. 천장은 없이 위에서 비스듬히 내려다본다.
+- 마우스로 돌려 보고 휠로 확대한다. 왼쪽에 방 이름 단추가 있고 누르면 카메라가 부드럽게 옮겨 간다.
+- 가구는 상자와 원기둥으로 단순하게, 방마다 바닥 색을 다르게.
+
+
+밤의 거리 축제 (초안 → 사람과 폭죽 추가)
+3D로 밤의 거리 축제를 돌아다니는 웹페이지를 만들어줘.
+- index.html 하나로 만들고, three.js는 CDN에서 불러온다. 더블클릭으로 바로 열린다.
+- 작은 캐릭터를 방향키로 움직이고, 카메라가 뒤에서 따라간다.
+- 길 양쪽에 먹거리 부스, 길 끝에 무대, 머리 위에 줄 조명과 등불. 부스 앞 이름 표시, 무대 앞 불꽃놀이.
+
+
+[한강변] Test
+3D로 서울 한강 고수부지 공원을 걸어 다니며 둘러보는 웹페이지를 만들어줘.
+- index.html 하나로 만들고, three.js는 CDN에서 불러온다. 더블클릭으로 바로 열린다.
+- 1인칭 시점. 화면을 클릭하면 시작하고, W A S D로 걷고 마우스로 둘러본다.
+- 한강과 도시 건물들과  차량 그리고 자전기 산책하는 시민을 보여줘
+- 해질녁의 은은하고 따뜻한 분위기로 만들어줘
+
+[놀이공원 롤러코스트] Test
+3D로 테마파크 에버랜드  T-express  롤러코스트를 타는 1인칭 시점의 웹페이지를 만들어줘.  
+- index.html 하나로 만들고, three.js는 CDN에서 불러온다. 더블클릭으로 바로 열린다.
+- 1인칭 시점. 화면을 클릭하면 시작하고, W A S D로 걷고 마우스로 둘러본다.
+- 시간에 따라서  속도가 나는 형태야 
+- 배경에는 별과  불꽃놀이 넣어줘 
+
+
+[3D] 
+2단계: 질문 3개로 기획 메모 PLAN.md 만들기
+my-arcade에서 /clear로 새로운 세션을 열고 질문 3개에 답해 PLAN.md를 만듭니다.
+
+[3D 게임 샘플] - 클로드 강사
+https://claude.ai/artifact/GhKbEsCe2aQD782yU8t9Zq
+
+
+<Claude 요청>
+3D 공간·미니 RPG 기획 메모 PLAN.md를 만들 거야. 장소, 할 일, 시점 3가지만 질문해줘.
+답을 받으면 1단계(기본 구조), 2단계(소품), 3단계(움직임), 4단계(상호작용)로 정리해줘.
+
+
+/model   : 모델종류 바꾸기
+/effort    : Faster ~  Smarter 선택
+ultrathink :  Token Flex (마구 사용) 
+
+

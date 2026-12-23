@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>나의 작품 포트폴리오</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+
+  <!-- 사이드바 (공통 메뉴) -->
+  <aside class="side">
+    <div class="avatar">🧑‍💻</div>
+    <div class="hi">Hi, 클로드학습자!</div>
+    <ul class="menu">
+      <li><a href="#about" class="active"><span class="ic">🏠</span>대시보드</a></li>
+      <li><a href="#works"><span class="ic">🎨</span>작품</a></li>
+      <li><a href="#guestbook"><span class="ic">💬</span>방명록</a></li>
+    </ul>
+    <div class="promo">
+      <div class="big">🌍</div>
+      <b>다음 작품 준비 중</b>
+      <p>나만의 월드(world.html)를<br>만들고 있어요!</p>
+    </div>
+  </aside>
+
+  <main>
+    <!-- 상단 바 -->
+    <div class="top" id="about">
+      <h1>Portfolio</h1>
+      <label class="search glass">🔍 <input id="search" type="search" placeholder="작품 검색 (예: 게임, 3D)"></label>
+      <div class="me glass">👤</div>
+    </div>
+
+    <!-- 소개 배너 -->
+    <section class="hero">
+      <div class="char">🧑‍💻</div>
+      <div>
+        <h2>안녕하세요, 클로드학습자입니다!</h2>
+        <p>클로드 코드로 바이브코딩을 배우는 비개발자 메이커예요.<br>
+           아이디어를 말로 설명해서 게임, 3D 공간, 월드를 만들고 있어요.</p>
+        <a class="pill" href="#works">▶ 작품 보러 가기</a>
+      </div>
+      <div class="plant">🪴</div>
+    </section>
+
+    <!-- 통계 타일 -->
+    <section class="stats">
+      <div class="tile s1"><div class="ic">🎨</div><div class="lb">전체 작품</div><div class="num">3</div><div class="note">게임 · 3D · 월드</div></div>
+      <div class="tile s2"><div class="ic">✅</div><div class="lb">완성</div><div class="num">2</div><div class="note">지금 바로 체험 가능</div></div>
+      <div class="tile s3"><div class="ic">⏳</div><div class="lb">준비 중</div><div class="num">1</div><div class="note">곧 공개 예정</div></div>
+      <div class="tile s4"><div class="ic">💬</div><div class="lb">방명록</div><div class="num" id="gbCount">0</div><div class="note">남겨진 소감</div></div>
+    </section>
+
+    <!-- 작품 -->
+    <section class="works glass" id="works">
+      <div class="panel-h"><h2>작품</h2><span class="chip">카드를 눌러 열어 보세요</span></div>
+      <div class="grid" id="grid">
+
+        <article class="card" data-search="버블 팝 어드벤처 게임 2d 액션 game">
+          <div class="thumb t1"><span class="tag">2D 게임</span>🫧</div>
+          <div class="body">
+            <h3>버블 팝 어드벤처</h3>
+            <p>거품으로 슬라임을 가두고 터뜨려 과일을 모으는 액션 게임. 휴대폰 터치 버튼도 지원해요.</p>
+            <div class="row"><span class="file">my-Arcade/game.html</span>
+              <a class="round" href="my-Arcade/game.html" target="_blank" title="플레이하기">▶</a></div>
+          </div>
+        </article>
+
+        <article class="card" data-search="우리 집 3d 둘러보기 아파트 평면도 home">
+          <div class="thumb t2"><span class="tag">3D</span>🏠</div>
+          <div class="body">
+            <h3>우리 집 3D 둘러보기</h3>
+            <p>아파트 평면도를 바탕으로 만든 3D 집. 방을 골라 이동하며 구석구석 볼 수 있어요.</p>
+            <div class="row"><span class="file">my-Arcade/home-3d.html</span>
+              <a class="round" href="my-Arcade/home-3d.html" target="_blank" title="둘러보기">▶</a></div>
+          </div>
+        </article>
+
+        <article class="card pending" data-search="나만의 월드 world 탐험 준비">
+          <div class="thumb t3"><span class="tag">준비 중</span>🌍</div>
+          <div class="body">
+            <h3>나만의 월드</h3>
+            <p>자유롭게 돌아다니며 탐험하는 가상 세계예요.</p>
+            <div class="row"><span class="file">world.html</span>
+              <a class="round" href="world.html" target="_blank" title="입장하기">▶</a></div>
+          </div>
+        </article>
+
+      </div>
+      <p class="nomatch" id="nomatch">검색과 맞는 작품이 없어요.</p>
+    </section>
+
+    <!-- 방명록 -->
+    <section class="guest glass" id="guestbook">
+      <div class="panel-h"><h2>방명록</h2><span class="chip">소감을 남겨 주세요</span></div>
+      <form class="gb-form" id="gbForm">
+        <input id="gbName" type="text" placeholder="닉네임" maxlength="20" required>
+        <textarea id="gbMsg" placeholder="작품을 보고 느낀 점을 자유롭게 적어 주세요" maxlength="300" required></textarea>
+        <button class="pill" type="submit">남기기</button>
+      </form>
+      <ul class="gb-list" id="gbList"></ul>
+    </section>
+
+    <!-- 하단 배너 -->
+    <section class="bottom glass">
+      <div class="star">⭐</div>
+      <div><b>다음 작품도 기대해 주세요 ✨</b><span>바이브코딩으로 계속 만들어 가는 중이에요</span></div>
+      <a class="pill" href="#guestbook">응원 남기기</a>
+    </section>
+
+    <footer>© 2026 My Portfolio · Made with Claude Code</footer>
+  </main>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>

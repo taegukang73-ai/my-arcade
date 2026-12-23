@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>캐넌 배틀</title>
+<style>
+  html,body{margin:0;height:100%;background:#10131f;display:flex;align-items:center;justify-content:center;font-family:'Segoe UI','Malgun Gothic',sans-serif;color:#fff;overflow:hidden;user-select:none}
+  #wrap{position:relative}
+  canvas{display:block;border:4px solid #2d3555;border-radius:10px;max-width:96vw;max-height:92vh;cursor:crosshair}
+  #overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(8,10,24,.8);border-radius:10px;text-align:center}
+  #overlay.hidden{display:none}
+  #overlay h1{font-size:54px;margin:0 0 10px;color:#ffd84a;text-shadow:4px 4px 0 #b3401a}
+  #overlay p{margin:6px 0;font-size:18px;color:#dde}
+  #overlay .big{font-size:24px;color:#7ef9ff}
+  button{margin-top:22px;padding:14px 46px;font-size:22px;font-weight:bold;border:none;border-radius:40px;cursor:pointer;color:#222;background:linear-gradient(#ffe46b,#ff9d2e);box-shadow:0 5px 0 #b35a00}
+  button:hover{transform:scale(1.06)}
+  button:active{transform:translateY(4px);box-shadow:0 1px 0 #b35a00}
+  .keys{margin-top:18px;font-size:15px;color:#aab;line-height:1.8}
+  kbd{background:#334;border:1px solid #667;border-radius:4px;padding:1px 7px;font-family:inherit}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="960" height="560"></canvas>
+  <div id="overlay">
+    <h1 id="ovTitle">캐넌 배틀</h1>
+    <p id="ovText">바람을 읽고 각도와 세기를 맞춰 적 탱크를 격파하세요!</p>
+    <p id="ovScore" class="big"></p>
+    <button id="ovBtn">게임 시작</button>
+    <div class="keys">
+      🖱️ <b>마우스 방향</b> = 포신 각도 &nbsp;·&nbsp; <b>탱크에서 멀어질수록</b> = 발사 세기<br>
+      🖱️ <b>클릭</b> 발사 &nbsp;·&nbsp; <kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 탱크 이동(연료 소모) &nbsp;·&nbsp; <kbd>1</kbd><kbd>2</kbd> 포탄 선택
+    </div>
+  </div>
+</div>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = 960, H = 560, G = 0.18, VMAX = 15, WIND_K = 0.004, BEDROCK = H - 8;
+
+const WEAPONS = [
+  {name: '일반탄', r: 34, dmg: 38, ammo: Infinity, color: '#ffe066'},
+  {name: '대형탄', r: 58, dmg: 55, ammo: 2,        color: '#ff6b4a'},
+];
+
+let ground, player, enemy, shell, particles, texts, wind, turn, state = 'start';
+let stage = 1, score = 0, hiScore = +localStorage.getItem('cannonHi') || 0;
+let mouse = {x: 300, y: 200}, shake = 0, timer = 0, weaponIdx = 0, ammo = [], aiPlan = null, frame = 0;
+const keys = {};
+
+// ---------- 지형 ----------
+function makeTerrain(){
+  ground = new Float32Array(W);
+  const p = [Math.random()*6, Math.random()*6, Math.random()*6];
+  const base = H * 0.62;
+  for (let x = 0; x < W; x++){
+    ground[x] = base
+      - Math.sin(x / 170 + p[0]) * 55
+      - Math.sin(x / 73 + p[1]) * 22
+      - Math.sin(x / 31 + p[2]) * 6
+      - Math.max(0, 1 - Math.abs(x - W/2) / 220) * (40 + stage * 12); // 가운데 언덕
+  }
+}
+const groundAt = x => ground[Math.max(0, Math.min(W - 1, Math.round(x)))];
+
+function makeTank(x, color, dir){
+  return {x, y: groundAt(x), hp: 100, color, angle: dir > 0 ? Math.PI/4 : Math.PI*3/4, power: 60,
+          fuel: 100, dir, fallFrom: null};
+}
+
+function newStage(){
+  makeTerrain();
+  player = makeTank(80 + Math.random()*120, '#4fc3f7', 1);
+  enemy  = makeTank(W - 80 - Math.random()*120, '#ef5350', -1);
+  shell = null; particles = []; texts = [];
+  ammo = WEAPONS.map(w => w.ammo); weaponIdx = 0;
+  startTurn('player');
+}
+function startGame(){ stage = 1; score = 0; newStage(); hideOverlay(); }
+
+function startTurn(who){
+  turn = who;
+  wind = Math.round((Math.random() * 2 - 1) * (3 + stage)) ;
+  wind = Math.max(-9, Math.min(9, wind));
+  if (who === 'player'){ state = 'aim'; player.fuel = 100; }
+  else { state = 'enemyThink'; timer = 70; aiPlan = planEnemyShot(); enemy.fuel = 100; }
+}
+
+// ---------- 포탄 ----------
+const pivot = t => ({x: t.x, y: t.y - 14});
+function muzzle(t){ const p = pivot(t); return {x: p.x + Math.cos(t.angle) * 24, y: p.y - Math.sin(t.angle) * 24}; }
+
+function fire(t){
+  const m = muzzle(t), v = t.power / 100 * VMAX;
+  const w = t === player ? WEAPONS[weaponIdx] : WEAPONS[aiPlan && aiPlan.big ? 1 : 0];
+  if (t === player && ammo[weaponIdx] !== Infinity){ ammo[weaponIdx]--; }
+  shell = {x: m.x, y: m.y, vx: Math.cos(t.angle) * v, vy: -Math.sin(t.angle) * v, owner: t, w, trail: []};
+  state = 'flying';
+  sfx(110, .35, 'sawtooth'); boom(m.x, m.y, 6, '#ffd');
+}
+
+// 포탄 경로 시뮬레이션 (AI 용)
+function simulate(t, angle, power){
+  const p = pivot(t);
+  let x = p.x + Math.cos(angle) * 24, y = p.y - Math.sin(angle) * 24;
+  let vx = Math.cos(angle) * power / 100 * VMAX, vy = -Math.sin(angle) * power / 100 * VMAX;
+  for (let i = 0; i < 2000; i++){
+    vy += G; vx += wind * WIND_K; x += vx; y += vy;
+    if (x < 0 || x >= W) return null;
+    if (y >= groundAt(x)) return {x, y};
+  }
+  return null;
+}
+
+function planEnemyShot(){
+  let best = null;
+  for (let a = 95; a <= 170; a += 2.5){
+    const ang = a * Math.PI / 180;
+    for (let pw = 30; pw <= 100; pw += 2){
+      const hit = simulate(enemy, ang, pw);
+      if (!hit) continue;
+      const d = Math.hypot(hit.x - player.x, hit.y - player.y);
+      if (!best || d < best.d) best = {d, angle: ang, power: pw};
+    }
+  }
+  if (!best) best = {angle: Math.PI*3/4, power: 65};
+  // 스테이지가 오를수록 정확해짐
+  const err = Math.max(1.5, 11 - stage * 2);
+  best.power = Math.max(15, Math.min(100, best.power + (Math.random()*2 - 1) * err));
+  best.angle += (Math.random()*2 - 1) * err * 0.004;
+  best.big = stage >= 2 && Math.random() < 0.2;
+  return best;
+}
+
+function explode(x, y, w){
+  const r = w.r;
+  for (let dx = -r; dx <= r; dx++){
+    const gx = Math.round(x + dx);
+    if (gx < 0 || gx >= W) continue;
+    const depth = Math.sqrt(r*r - dx*dx);
+    if (ground[gx] < y + depth && ground[gx] > y - depth - 200) ground[gx] = Math.min(BEDROCK, y + depth);
+  }
+  for (const t of [player, enemy]){
+    const d = Math.hypot(t.x - x, (t.y - 8) - y);
+    const reach = r + 16;
+    if (d < reach){
+      const dmg = Math.round(w.dmg * (1 - d / reach) + (d < 14 ? 12 : 0));
+      if (dmg > 0){
+        t.hp = Math.max(0, t.hp - dmg);
+        texts.push({t: '-' + dmg, x: t.x, y: t.y - 40, c: '#ff5c5c', life: 70});
+        if (t === enemy){ score += dmg * 10; }
+        // 넉백
+        t.x = Math.max(12, Math.min(W - 12, t.x + Math.sign(t.x - x || 1) * (reach - d) * 0.3));
+      }
+    }
+  }
+  boom(x, y, r, w.color);
+  shake = r / 3;
+  sfx(60, .6, 'sawtooth'); sfx(90, .4, 'square');
+}
+
+function boom(x, y, r, c){
+  const n = Math.min(60, r * 1.2);
+  for (let i = 0; i < n; i++){
+    const a = Math.random() * Math.PI * 2, s = Math.random() * r / 8 + 1;
+    particles.push({x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s - 1.5, life: 30 + Math.random()*30, max: 60,
+      c: Math.random() < .5 ? c : (Math.random() < .5 ? '#fff3b0' : '#8a6a4a'), s: 2 + Math.random()*3});
+  }
+  particles.push({x, y, vx: 0, vy: 0, life: 14, max: 14, ring: r});
+}
+
+// ---------- 업데이트 ----------
+function update(){
+  frame++;
+  // 파티클
+  for (let i = particles.length - 1; i >= 0; i--){
+    const q = particles[i];
+    if (!q.ring){ q.vy += 0.12; q.x += q.vx; q.y += q.vy; q.vx *= .98; }
+    if (--q.life <= 0) particles.splice(i, 1);
+  }
+  for (let i = texts.length - 1; i >= 0; i--){ texts[i].y -= 0.6; if (--texts[i].life <= 0) texts.splice(i, 1); }
+  if (shake > 0) shake *= 0.88, shake < 0.3 && (shake = 0);
+
+  // 탱크 낙하
+  let falling = false;
+  for (const t of [player, enemy]){
+    if (!t) continue;
+    const gy = groundAt(t.x);
+    if (t.y < gy - 0.5){
+      if (t.fallFrom === null) t.fallFrom = t.y;
+      t.y = Math.min(gy, t.y + 4); falling = true;
+    } else {
+      if (t.fallFrom !== null && t.y - t.fallFrom > 50){
+        const dmg = Math.round((t.y - t.fallFrom - 50) / 6);
+        if (dmg > 0){ t.hp = Math.max(0, t.hp - dmg); texts.push({t: '낙하 -' + dmg, x: t.x, y: t.y - 40, c: '#ffa94d', life: 70}); }
+      }
+      t.fallFrom = null; t.y = gy;
+    }
+  }
+
+  if (state === 'aim'){
+    const p = pivot(player);
+    const dx = mouse.x - p.x, dy = p.y - mouse.y;
+    let a = Math.atan2(dy, dx);
+    if (a < 0) a = dx >= 0 ? 0 : Math.PI;
+    player.angle = a;
+    player.power = Math.max(5, Math.min(100, Math.hypot(dx, dy) / 3));
+    moveTank(player, (keys.ArrowLeft || keys.a ? -1 : 0) + (keys.ArrowRight || keys.d ? 1 : 0));
+  }
+  else if (state === 'enemyThink'){
+    // 포신을 천천히 목표 각도로
+    enemy.angle += (aiPlan.angle - enemy.angle) * 0.08;
+    enemy.power += (aiPlan.power - enemy.power) * 0.08;
+    if (--timer <= 0){ enemy.angle = aiPlan.angle; enemy.power = aiPlan.power; fire(enemy); }
+  }
+  else if (state === 'flying' && shell){
+    const s = shell;
+    for (let step = 0; step < 2; step++){ // 서브스텝으로 충돌 정확도 향상
+      s.vy += G / 2; s.vx += wind * WIND_K / 2; s.x += s.vx / 2; s.y += s.vy / 2;
+      if (s.x < -50 || s.x > W + 50 || s.y > H + 50){
+        texts.push({t: '빗나감!', x: Math.max(40, Math.min(W - 40, s.x)), y: Math.min(H - 40, Math.max(60, s.y)), c: '#ccc', life: 60});
+        shell = null; state = 'settle'; timer = 40; break;
+      }
+      const target = s.owner === player ? enemy : player;
+      const hitTank = Math.abs(s.x - target.x) < 16 && s.y > target.y - 22 && s.y < target.y + 2;
+      if ((s.x >= 0 && s.x < W && s.y >= groundAt(s.x)) || hitTank){
+        explode(s.x, s.y, s.w); shell = null; state = 'settle'; timer = 50; break;
+      }
+    }
+    if (shell){ s.trail.push({x: s.x, y: s.y}); if (s.trail.length > 30) s.trail.shift(); }
+  }
+  else if (state === 'settle'){
+    if (--timer <= 0 && !falling){
+      if (player.hp <= 0) return gameOver();
+      if (enemy.hp <= 0) return stageWin();
+      startTurn(turn === 'player' ? 'enemy' : 'player');
+    }
+  }
+}
+
+function moveTank(t, dir){
+  if (!dir || t.fuel <= 0) return;
+  const nx = t.x + dir * 1.2;
+  if (nx < 12 || nx > W - 12) return;
+  if (groundAt(nx) < groundAt(t.x) - 3) return; // 너무 가파르면 못 올라감
+  t.x = nx; t.fuel -= 0.6;
+  if (!t.fallFrom) t.y = Math.min(t.y, groundAt(nx));
+  t.dir = dir;
+}
+
+function stageWin(){
+  state = 'win';
+  score += 500 * stage + player.hp * 5;
+  saveHi();
+  boom(enemy.x, enemy.y - 10, 60, '#ff9d2e');
+  showOverlay('승리!', `스테이지 ${stage} 클리어 · 남은 체력 ${player.hp}`, `점수 ${score}  ·  최고 ${hiScore}`, '다음 스테이지 ▶');
+}
+function gameOver(){
+  state = 'over';
+  saveHi();
+  boom(player.x, player.y - 10, 60, '#ff9d2e');
+  showOverlay('GAME OVER', `스테이지 ${stage}에서 격파당했어요`, `점수 ${score}  ·  최고 ${hiScore}`, '다시 시작');
+}
+function saveHi(){ if (score > hiScore){ hiScore = score; localStorage.setItem('cannonHi', hiScore); } }
+
+// ---------- 그리기 ----------
+function draw(){
+  ctx.save();
+  if (shake) ctx.translate((Math.random()-.5)*shake*2, (Math.random()-.5)*shake*2);
+  // 하늘
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#1c2b5a'); sky.addColorStop(0.6, '#4b6cb7'); sky.addColorStop(1, '#f6b27a');
+  ctx.fillStyle = sky; ctx.fillRect(-20, -20, W + 40, H + 40);
+  // 먼 산
+  ctx.fillStyle = 'rgba(30,40,80,.45)';
+  ctx.beginPath(); ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 10) ctx.lineTo(x, H*0.5 - Math.sin(x/120)*40 - Math.sin(x/47)*15);
+  ctx.lineTo(W, H); ctx.fill();
+  // 구름 (바람 방향으로 흐름)
+  ctx.fillStyle = 'rgba(255,255,255,.5)';
+  for (let i = 0; i < 5; i++){
+    const cx = ((i * 230 + frame * (wind || 0) * 0.15) % (W + 200) + W + 200) % (W + 200) - 100, cy = 50 + (i * 37) % 90;
+    ctx.beginPath(); ctx.arc(cx, cy, 22, 0, 7); ctx.arc(cx + 25, cy + 5, 18, 0, 7); ctx.arc(cx - 25, cy + 6, 16, 0, 7); ctx.fill();
+  }
+  if (!ground){ ctx.restore(); return; }
+
+  // 지형
+  const gr = ctx.createLinearGradient(0, H*0.3, 0, H);
+  gr.addColorStop(0, '#7a5a3a'); gr.addColorStop(1, '#3e2c1c');
+  ctx.fillStyle = gr;
+  ctx.beginPath(); ctx.moveTo(0, H);
+  for (let x = 0; x < W; x++) ctx.lineTo(x, ground[x]);
+  ctx.lineTo(W, H); ctx.fill();
+  ctx.strokeStyle = '#5fbf4a'; ctx.lineWidth = 5;
+  ctx.beginPath(); for (let x = 0; x < W; x++) x ? ctx.lineTo(x, ground[x] + 2) : ctx.moveTo(x, ground[x] + 2); ctx.stroke();
+
+  // 조준 가이드 (플레이어 턴)
+  if (state === 'aim'){
+    const p = pivot(player), len = 30 + player.power * 1.3;
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(player.angle)*len, p.y - Math.sin(player.angle)*len); ctx.stroke();
+    ctx.setLineDash([]);
+    // 짧은 예상 궤적 (앞부분만)
+    const m = muzzle(player), v = player.power/100*VMAX;
+    let x = m.x, y = m.y, vx = Math.cos(player.angle)*v, vy = -Math.sin(player.angle)*v;
+    ctx.fillStyle = 'rgba(255,255,160,.85)';
+    for (let i = 0; i < 26; i++){
+      for (let k = 0; k < 2; k++){ vy += G; x += vx; y += vy; }
+      if (i % 2 === 0){ ctx.beginPath(); ctx.arc(x, y, 2.5 - i*0.07, 0, 7); ctx.fill(); }
+    }
+  }
+
+  drawTank(player); drawTank(enemy);
+
+  // 포탄
+  if (shell){
+    shell.trail.forEach((p, i) => { ctx.fillStyle = `rgba(255,220,150,${i/30*.7})`; ctx.beginPath(); ctx.arc(p.x, p.y, 1 + i/12, 0, 7); ctx.fill(); });
+    ctx.fillStyle = shell.w.color; ctx.beginPath(); ctx.arc(shell.x, shell.y, shell.w.r > 40 ? 7 : 5, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#222'; ctx.lineWidth = 1.5; ctx.stroke();
+    if (shell.y < 0){ // 화면 위로 나간 포탄 표시
+      ctx.fillStyle = shell.w.color; ctx.beginPath(); ctx.moveTo(shell.x, 6); ctx.lineTo(shell.x - 7, 18); ctx.lineTo(shell.x + 7, 18); ctx.fill();
+    }
+  }
+  // 파티클
+  for (const q of particles){
+    if (q.ring){
+      ctx.strokeStyle = `rgba(255,240,200,${q.life/q.max})`; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(q.x, q.y, q.ring * (1.2 - q.life/q.max*0.6), 0, 7); ctx.stroke();
+    } else { ctx.globalAlpha = Math.min(1, q.life / 30); ctx.fillStyle = q.c; ctx.fillRect(q.x, q.y, q.s, q.s); }
+  }
+  ctx.globalAlpha = 1;
+  ctx.font = 'bold 18px "Segoe UI",sans-serif'; ctx.textAlign = 'center';
+  for (const t of texts){ ctx.globalAlpha = Math.min(1, t.life/25); ctx.fillStyle = '#000'; ctx.fillText(t.t, t.x+2, t.y+2); ctx.fillStyle = t.c; ctx.fillText(t.t, t.x, t.y); }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  drawHUD();
+}
+
+function drawTank(t){
+  if (!t) return;
+  if (t.hp <= 0 && (state === 'over' || state === 'win')){ // 파괴된 잔해
+    ctx.fillStyle = '#333'; ctx.fillRect(t.x - 16, t.y - 8, 32, 8); return;
+  }
+  const p = pivot(t);
+  // 포신
+  ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(t.angle)*24, p.y - Math.sin(t.angle)*24); ctx.stroke();
+  ctx.strokeStyle = t.color; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(t.angle)*22, p.y - Math.sin(t.angle)*22); ctx.stroke();
+  // 포탑
+  ctx.fillStyle = t.color; ctx.beginPath(); ctx.arc(p.x, p.y + 1, 9, Math.PI, 0); ctx.fill();
+  // 차체
+  ctx.fillStyle = t.color;
+  ctx.beginPath(); ctx.moveTo(t.x - 18, t.y - 5); ctx.lineTo(t.x - 14, t.y - 13); ctx.lineTo(t.x + 14, t.y - 13); ctx.lineTo(t.x + 18, t.y - 5); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(t.x - 12, t.y - 12, 24, 2);
+  // 궤도
+  ctx.fillStyle = '#2b2b2b'; ctx.beginPath(); ctx.roundRect(t.x - 18, t.y - 7, 36, 8, 4); ctx.fill();
+  ctx.fillStyle = '#777'; for (let i = -12; i <= 12; i += 8){ ctx.beginPath(); ctx.arc(t.x + i, t.y - 3, 2.3, 0, 7); ctx.fill(); }
+  // 체력바
+  const bw = 40;
+  ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(t.x - bw/2 - 1, t.y - 37, bw + 2, 7);
+  ctx.fillStyle = t.hp > 50 ? '#5fd35f' : t.hp > 25 ? '#ffc53d' : '#ff4d4f';
+  ctx.fillRect(t.x - bw/2, t.y - 36, bw * t.hp / 100, 5);
+  // 턴 표시
+  if ((turn === 'player' && t === player && state === 'aim') || (turn === 'enemy' && t === enemy && state === 'enemyThink')){
+    const by = t.y - 52 + Math.sin(frame * 0.15) * 3;
+    ctx.fillStyle = '#ffd84a'; ctx.beginPath(); ctx.moveTo(t.x, by + 8); ctx.lineTo(t.x - 7, by); ctx.lineTo(t.x + 7, by); ctx.fill();
+  }
+}
+
+function drawHUD(){
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, 40);
+  ctx.font = 'bold 16px "Segoe UI",sans-serif'; ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left'; ctx.fillStyle = '#4fc3f7'; ctx.fillText(`나 ${player ? player.hp : 100}`, 14, 20);
+  ctx.fillStyle = '#fff'; ctx.fillText(`STAGE ${stage}   SCORE ${score}   HI ${hiScore}`, 90, 20);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#ef5350'; ctx.fillText(`적 ${enemy ? enemy.hp : 100}`, W - 14, 20);
+
+  // 바람
+  if (wind !== undefined){
+    const cx = W/2 + 120;
+    ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText(`바람 ${Math.abs(wind)}`, cx - 70, 20);
+    ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(cx - 45, 15, 90, 10);
+    ctx.fillStyle = '#7ef9ff';
+    const len = wind * 5;
+    ctx.fillRect(Math.min(cx, cx + len), 15, Math.abs(len), 10);
+    if (wind){ ctx.beginPath(); const ex = cx + len; ctx.moveTo(ex + Math.sign(wind)*8, 20); ctx.lineTo(ex, 12); ctx.lineTo(ex, 28); ctx.fill(); }
+  }
+
+  if (!player) return;
+  // 하단 패널: 각도/세기/연료/무기
+  const y0 = H - 46;
+  ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, y0, W, 46);
+  const deg = Math.round(player.dir >= 0 || true ? player.angle * 180 / Math.PI : 0);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
+  ctx.fillText(`각도 ${deg > 90 ? 180 - deg : deg}°`, 14, y0 + 23);
+  ctx.fillText('세기', 120, y0 + 23);
+  ctx.fillStyle = '#333'; ctx.fillRect(162, y0 + 14, 220, 18);
+  const pg = ctx.createLinearGradient(162, 0, 382, 0); pg.addColorStop(0, '#5fd35f'); pg.addColorStop(.6, '#ffd84a'); pg.addColorStop(1, '#ff4d4f');
+  ctx.fillStyle = pg; ctx.fillRect(162, y0 + 14, 220 * player.power / 100, 18);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(Math.round(player.power), 272, y0 + 23);
+  ctx.textAlign = 'left'; ctx.fillText('연료', 400, y0 + 23);
+  ctx.fillStyle = '#333'; ctx.fillRect(442, y0 + 14, 90, 18);
+  ctx.fillStyle = '#ffa94d'; ctx.fillRect(442, y0 + 14, 90 * Math.max(0, player.fuel) / 100, 18);
+  // 무기 슬롯
+  WEAPONS.forEach((w, i) => {
+    const x = 560 + i * 150;
+    ctx.fillStyle = i === weaponIdx ? 'rgba(255,216,74,.3)' : 'rgba(255,255,255,.08)';
+    ctx.strokeStyle = i === weaponIdx ? '#ffd84a' : '#555'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(x, y0 + 7, 140, 32, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = w.color; ctx.beginPath(); ctx.arc(x + 16, y0 + 23, 6, 0, 7); ctx.fill();
+    ctx.fillStyle = ammo[i] === 0 ? '#777' : '#fff';
+    ctx.fillText(`${i+1}. ${w.name} ${ammo[i] === Infinity ? '∞' : ammo[i]}`, x + 30, y0 + 23);
+  });
+  ctx.textBaseline = 'alphabetic';
+  if (state === 'enemyThink'){ ctx.textAlign = 'center'; ctx.fillStyle = '#ffb3b3'; ctx.font = 'bold 20px "Segoe UI",sans-serif'; ctx.fillText('적이 조준 중...', W/2, 70); }
+  if (state === 'aim'){ ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 18px "Segoe UI",sans-serif'; ctx.fillText('내 차례! 조준하고 클릭하여 발사', W/2, 70); }
+}
+
+// ---------- 사운드 ----------
+let actx;
+function sfx(freq, dur, type = 'square'){
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = freq;
+    o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * 0.4), actx.currentTime + dur);
+    g.gain.value = 0.08; g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
+  } catch (e) {}
+}
+
+// ---------- 입력 ----------
+function canvasPos(e){
+  const r = cv.getBoundingClientRect();
+  return {x: (e.clientX - r.left - 4) * W / (r.width - 8), y: (e.clientY - r.top - 4) * H / (r.height - 8)};
+}
+cv.addEventListener('mousemove', e => { mouse = canvasPos(e); });
+cv.addEventListener('mousedown', e => {
+  if (state !== 'aim') return;
+  const p = canvasPos(e);
+  // 무기 슬롯 클릭
+  if (p.y > H - 46){
+    WEAPONS.forEach((w, i) => { const x = 560 + i*150; if (p.x >= x && p.x <= x + 140 && ammo[i] > 0) weaponIdx = i; });
+    return;
+  }
+  mouse = p;
+  if (ammo[weaponIdx] <= 0) weaponIdx = 0;
+  fire(player);
+});
+addEventListener('keydown', e => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  keys[k] = true;
+  if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+  if (k === '1') weaponIdx = 0;
+  if (k === '2' && ammo[1] > 0) weaponIdx = 1;
+  if (k === 'Enter' && !ov.classList.contains('hidden')) btn.click();
+});
+addEventListener('keyup', e => { keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
+
+// ---------- 오버레이 ----------
+const ov = document.getElementById('overlay'), btn = document.getElementById('ovBtn');
+function showOverlay(title, text, sc, label){
+  document.getElementById('ovTitle').textContent = title;
+  document.getElementById('ovText').textContent = text;
+  document.getElementById('ovScore').textContent = sc;
+  btn.textContent = label;
+  setTimeout(() => ov.classList.remove('hidden'), 900);
+}
+function hideOverlay(){ ov.classList.add('hidden'); }
+btn.onclick = e => {
+  if (e) e.stopPropagation();
+  if (state === 'win'){ stage++; newStage(); hideOverlay(); }
+  else startGame();
+  btn.blur();
+};
+
+makeTerrain();
+(function loop(){ update(); draw(); requestAnimationFrame(loop); })();
+</script>
+</body>
+</html>

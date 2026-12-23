@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Merry Christmas 🎄</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#06122b;font-family:'Segoe UI','Malgun Gothic',sans-serif}
+  canvas{display:block;cursor:grab}
+  canvas.drag{cursor:grabbing}
+  #hint{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);color:rgba(30,55,100,.7);font-size:14px;letter-spacing:.5px;pointer-events:none;transition:opacity 1s;white-space:nowrap}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">✨ 전구에 마우스를 가까이 · 드래그로 트리 회전 · 선물을 클릭해 열어보세요 · 별을 눌러보세요 ✨</div>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let W, H, DPR, tree, tufts = [], bulbs = [], ornaments = [], snow = [], sparks = [], ribbon = [], presents = [], beads = [];
+let mouse = {x: -9999, y: -9999, active: false}, t = 0, starPower = 0, wishShown = 0;
+let rot = 0, rotVel = 0.004, drag = null;
+const COLORS = ['#ff4d4d', '#ffd84a', '#4dc3ff', '#7dff6b', '#ff7ae0', '#ffa24d', '#ffffff'];
+const RADIUS = 150;   // 마우스 반응 거리
+const TILT = 0.22;    // 살짝 위에서 내려다보는 시점
+const AUTO_SPIN = 0.004;
+
+function resize(){
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  layout();
+}
+
+// 높이 비율 p(0=꼭대기, 1=바닥)에서 트리 반지름 — 3단으로 층이 진 원뿔
+function radiusAt(p){
+  const tier = Math.min(2, Math.floor(p * 3)), local = p * 3 - tier;
+  return tree.half * (0.2 + tier * 0.27 + local * 0.52) * Math.min(1, p * 5 + 0.12);
+}
+
+// 3D 원뿔 표면의 점 → 화면 좌표
+function proj(p, a, rf){
+  const r = radiusAt(p) * rf, A = a + rot;
+  const nx = Math.sin(A), nz = Math.cos(A);
+  return {x: tree.cx + r * nx, y: tree.top + p * tree.h + r * nz * TILT, z: r * nz, nx, nz};
+}
+
+function layout(){
+  const h = Math.min(H * 0.57, W * 0.95);
+  tree = {cx: W / 2, top: H * 0.2, h, half: h * 0.4};
+  tree.bottom = tree.top + h;
+
+  // 나뭇가지 덩어리 (원뿔 표면을 따라 링으로 배치)
+  tufts = [];
+  for (let p = 0.02; p <= 1.0; p += 0.022){
+    const r = radiusAt(p);
+    const n = Math.max(4, Math.round(r * Math.PI * 2 / (tree.half * 0.15)));
+    const local = (p * 3) % 1;
+    for (let i = 0; i < n; i++){
+      tufts.push({p: p + (Math.random() - 0.5) * 0.015, a: (i + Math.random() * 0.7) / n * Math.PI * 2,
+        rf: 0.82 + Math.random() * 0.22,
+        size: tree.half * (0.09 + local * 0.07 + Math.random() * 0.03) * (0.6 + p * 0.5),
+        hue: 128 + Math.random() * 22, snow: local > 0.7 && Math.random() < 0.35 || p < 0.12 && Math.random() < 0.3});
+    }
+  }
+  // 나선형 전구 가랜드
+  bulbs = [];
+  const N = 95, turns = 6.5;
+  for (let i = 0; i < N; i++){
+    const f = i / (N - 1), p = 0.07 + f * 0.9;
+    bulbs.push({p, a: f * turns * Math.PI * 2, rf: 1.04, color: COLORS[i % COLORS.length],
+                phase: Math.random() * 6.28, speed: 0.6 + Math.random() * 1.4, glow: 0});
+  }
+  // 장식: 공 · 지팡이 사탕 · 리본 · 종 · 작은 별 (황금각으로 고르게 분포)
+  ornaments = [];
+  const TYPES = ['ball', 'cane', 'ball', 'bow', 'bell', 'ball', 'star', 'ball', 'cane', 'bow', 'bell', 'ball'];
+  const ON = 46;
+  for (let i = 0; i < ON; i++){
+    const p = 0.14 + (i / ON) * 0.82 + (Math.random() - 0.5) * 0.03;
+    ornaments.push({p, a: i * 2.39996 + Math.random() * 0.3, rf: 1.06, type: TYPES[i % TYPES.length],
+      r: tree.half * (0.05 + Math.random() * 0.022) * (0.75 + p * 0.45), swing: Math.random() * 6,
+      color: ['#d62839', '#ffcc33', '#3a86ff', '#d9d9e6', '#b44cff', '#1fbf8f'][i % 6]});
+  }
+  // 반대 방향으로 감기는 벨벳 리본
+  ribbon = [];
+  const RN = 160, RT = 3.2;
+  for (let i = 0; i < RN; i++){ const f = i / (RN - 1); ribbon.push({p: 0.1 + f * 0.86, a: -f * RT * Math.PI * 2 + 1.3}); }
+  presents = makePresents();
+  // 반짝이 구슬 줄: 여러 높이에서 가지 사이로 축 늘어지게 (스왑 모양)
+  beads = [];
+  const BEAD_COL = ['#ffe27a', '#f4f4ff', '#ffd1e8', '#ffe27a', '#c9f0ff'];
+  [[0.3, 7], [0.48, 9], [0.66, 11], [0.84, 13]].forEach(([p0, swags], lv) => {
+    const off = lv * 0.7;
+    for (let s = 0; s < swags; s++){
+      const a0 = off + s / swags * Math.PI * 2, a1 = off + (s + 1) / swags * Math.PI * 2;
+      const per = 9;
+      for (let k = 0; k < per; k++){
+        const f = k / per;
+        beads.push({p: p0 + Math.sin(f * Math.PI) * 0.045, a: a0 + (a1 - a0) * f, rf: 1.03,
+                    color: BEAD_COL[(lv + s) % BEAD_COL.length], ph: Math.random() * 300});
+      }
+    }
+  });
+  if (!snow.length) for (let i = 0; i < 420; i++) snow.push(newFlake(true));
+}
+
+// 원근감 있는 눈: 멀리 있는 눈은 작고 느리게, 가까운 눈은 크고 빠르게
+function newFlake(anyY){
+  const depth = Math.random();
+  return {x: Math.random() * W, y: anyY ? Math.random() * H : -10, r: 0.7 + depth * depth * 3.6,
+          vy: 0.35 + depth * 1.4, vx: 0, sway: Math.random() * 6.28, depth};
+}
+
+// ---------- 하늘을 나는 산타 썰매 ----------
+let santaDust = [], santa = {active: false, wait: 90};
+
+// 매 비행마다 방향·높이·크기(원근)·속도·궤적을 무작위로
+function newFlight(){
+  const base = Math.max(0.6, Math.min(1.1, W / 1300)), s = base * (0.55 + Math.random() * 0.6);
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  Object.assign(santa, {active: true, dir, s, x: dir > 0 ? -320 * s : W + 320 * s,
+    y0: H * (0.07 + Math.random() * 0.22), speed: (0.7 + Math.random() * 1.1) * (0.6 + s * 0.5),
+    amp: 6 + Math.random() * 26, wav: 0.012 + Math.random() * 0.02, climb: (Math.random() - 0.5) * 0.12, ft: 0});
+}
+
+function drawSanta(){
+  // 반짝이는 마법 가루 (산타가 지나간 뒤에도 천천히 사라짐)
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = santaDust.length - 1; i >= 0; i--){
+    const d = santaDust[i]; d.x += d.vx; d.y += d.vy; d.life--;
+    ctx.fillStyle = `rgba(255,230,140,${(d.life / 90 * 0.8).toFixed(2)})`;
+    ctx.beginPath(); ctx.arc(d.x, d.y, (1 + (d.life % 7 === 0 ? 1.5 : 0)) * d.s, 0, 7); ctx.fill();
+    if (d.life <= 0) santaDust.splice(i, 1);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  if (!santa.active){ if (--santa.wait <= 0) newFlight(); else return; }
+  const S = santa, s = S.s;
+  S.x += S.dir * S.speed; S.ft++;
+  const x = S.x, y = S.y0 + S.climb * S.ft + Math.sin(S.ft * S.wav) * S.amp;
+  if ((S.dir > 0 && x > W + 330 * s) || (S.dir < 0 && x < -330 * s) || y < -60 || y > H * 0.45){
+    S.active = false; S.wait = 60 + Math.random() * 420;   // 1~8초 쉬었다가 다시 등장
+    return;
+  }
+  const tiltA = S.dir * (Math.cos(S.ft * S.wav) * S.amp * S.wav * 1.5 + S.climb * 0.4);
+  if (t % 2 === 0) santaDust.push({x: x - S.dir * 10 * s, y: y + 18 * s, life: 90, s: Math.max(0.7, s),
+    vy: 0.2 + Math.random() * 0.4, vx: -S.dir * (0.2 + Math.random() * 0.3)});
+
+  ctx.save(); ctx.translate(x, y); ctx.rotate(tiltA); ctx.scale(s * S.dir, s);
+  // 고삐
+  ctx.strokeStyle = '#d9b26a'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(32, 4); ctx.quadraticCurveTo(110, 18, 205, -6); ctx.stroke();
+  // 사슴 3마리 (맨 앞은 빨간 코)
+  for (let i = 2; i >= 0; i--) drawReindeer(80 + i * 62, Math.sin(t * 0.18 + i * 1.3) * 3 - i * 3, i === 2);
+  // 썰매
+  ctx.strokeStyle = '#e8c45a'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-42, 22); ctx.lineTo(30, 22); ctx.quadraticCurveTo(44, 22, 42, 10); ctx.stroke();
+  ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-28, 22); ctx.lineTo(-24, 14); ctx.moveTo(18, 22); ctx.lineTo(14, 14); ctx.stroke();
+  // 선물 자루
+  ctx.fillStyle = '#7a4a26'; ctx.beginPath(); ctx.ellipse(-26, -4, 15, 16, -0.2, 0, 7); ctx.fill();
+  ctx.fillStyle = '#3a86ff'; ctx.fillRect(-36, -18, 10, 10); ctx.fillStyle = '#2a9d8f'; ctx.fillRect(-24, -22, 9, 9);
+  // 산타
+  ctx.fillStyle = '#d62839'; ctx.beginPath(); ctx.ellipse(0, -6, 13, 15, 0, 0, 7); ctx.fill();        // 몸
+  ctx.fillStyle = '#ffd9b8'; ctx.beginPath(); ctx.arc(2, -24, 8, 0, 7); ctx.fill();                    // 얼굴
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(4, -17, 8, 7, 0, 0, Math.PI); ctx.fill();       // 수염
+  ctx.beginPath(); ctx.arc(4, -15, 6, 0, 7); ctx.fill();
+  ctx.fillStyle = '#d62839'; ctx.beginPath(); ctx.moveTo(-7, -27); ctx.quadraticCurveTo(0, -42, 12, -30); ctx.lineTo(-7, -27); ctx.fill(); // 모자
+  ctx.fillStyle = '#fff'; ctx.fillRect(-8, -30, 18, 4); ctx.beginPath(); ctx.arc(-6, -38, 3, 0, 7); ctx.fill();
+  ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(6, -25, 1.2, 0, 7); ctx.fill();
+  // 손 흔들기
+  ctx.strokeStyle = '#d62839'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  const wave = Math.sin(t * 0.12) * 0.5;
+  ctx.beginPath(); ctx.moveTo(-6, -12); ctx.lineTo(-6 - 12 * Math.cos(1.9 + wave), -12 - 12 * Math.sin(1.9 + wave)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(8, -8); ctx.lineTo(24, -4); ctx.stroke();
+  // 썰매 몸체
+  const sg = ctx.createLinearGradient(0, -2, 0, 18);
+  sg.addColorStop(0, '#e63946'); sg.addColorStop(1, '#8d1020');
+  ctx.fillStyle = sg;
+  ctx.beginPath(); ctx.moveTo(-44, -4); ctx.lineTo(-40, 16); ctx.lineTo(26, 16); ctx.quadraticCurveTo(40, 14, 38, -2); ctx.lineTo(22, 4); ctx.lineTo(-30, 4); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#e8c45a'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.restore();
+}
+
+function drawReindeer(x, y, rudolph){
+  const leg = Math.sin(t * 0.2 + x) * 0.6;
+  ctx.save(); ctx.translate(x, y);
+  ctx.strokeStyle = '#5b3a1e'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  // 다리 (달리는 동작)
+  [[-12, leg], [-6, -leg], [10, -leg], [15, leg]].forEach(([lx, a]) => {
+    ctx.beginPath(); ctx.moveTo(lx, 4); ctx.lineTo(lx + Math.sin(a) * 10, 4 + Math.cos(a) * 12); ctx.stroke();
+  });
+  ctx.fillStyle = '#8b5a2b'; ctx.beginPath(); ctx.ellipse(0, 0, 20, 9, -0.05, 0, 7); ctx.fill();          // 몸
+  ctx.fillStyle = '#f2e3c6'; ctx.beginPath(); ctx.ellipse(-18, -2, 4, 3, 0, 0, 7); ctx.fill();               // 꼬리
+  ctx.fillStyle = '#8b5a2b';
+  ctx.beginPath(); ctx.moveTo(14, -4); ctx.lineTo(22, -16); ctx.lineTo(27, -13); ctx.lineTo(20, 2); ctx.fill(); // 목
+  ctx.beginPath(); ctx.ellipse(28, -17, 8, 5, 0.3, 0, 7); ctx.fill();                                         // 머리
+  // 뿔
+  ctx.strokeStyle = '#c9a36b'; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.moveTo(25, -21); ctx.lineTo(21, -32); ctx.moveTo(23, -27); ctx.lineTo(17, -29);
+  ctx.moveTo(28, -21); ctx.lineTo(30, -32); ctx.moveTo(29, -27); ctx.lineTo(34, -30); ctx.stroke();
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(28, -19, 1.2, 0, 7); ctx.fill();
+  // 코
+  if (rudolph){
+    ctx.globalCompositeOperation = 'lighter';
+    const pulse = 0.6 + 0.4 * Math.sin(t * 0.15);
+    const g = ctx.createRadialGradient(36, -15, 0, 36, -15, 14);
+    g.addColorStop(0, `rgba(255,60,60,${pulse})`); g.addColorStop(1, 'rgba(255,0,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(36, -15, 14, 0, 7); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#ff2a2a';
+  } else ctx.fillStyle = '#3b2412';
+  ctx.beginPath(); ctx.arc(36, -15, rudolph ? 3.2 : 2.2, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+// ---------- 배경 ----------
+function drawBackground(){
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#030a1f'); g.addColorStop(0.6, '#0b2452'); g.addColorStop(1, '#1d3d6e');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 90; i++){
+    const x = (i * 9301 + 49297) % W, y = ((i * 233280) % (H * 0.6));
+    ctx.fillStyle = `rgba(255,255,255,${0.3 + 0.35 * Math.sin(t * 0.04 + i * 1.7)})`; ctx.fillRect(x, y, 1.6, 1.6);
+  }
+  const mx = W * 0.86, my = H * 0.14;
+  const mg = ctx.createRadialGradient(mx, my, 10, mx, my, 90);
+  mg.addColorStop(0, 'rgba(255,250,220,.35)'); mg.addColorStop(1, 'rgba(255,250,220,0)');
+  ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(mx, my, 90, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff8dc'; ctx.beginPath(); ctx.arc(mx, my, 30, 0, 7); ctx.fill();
+  ctx.fillStyle = '#0a1d42'; ctx.beginPath(); ctx.arc(mx + 12, my - 6, 27, 0, 7); ctx.fill();
+  // 눈 덮인 언덕
+  ctx.fillStyle = '#e9f1ff';
+  ctx.beginPath(); ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 20) ctx.lineTo(x, tree.bottom + 4 + Math.sin(x / 140) * 10 + Math.sin(x / 57) * 4);
+  ctx.lineTo(W, H); ctx.fill();
+  // 트리 그림자 (달빛 반대편)
+  const sg = ctx.createRadialGradient(tree.cx - tree.half * 0.3, tree.bottom + 30, 5, tree.cx - tree.half * 0.3, tree.bottom + 30, tree.half * 1.6);
+  sg.addColorStop(0, 'rgba(40,70,130,.55)'); sg.addColorStop(1, 'rgba(40,70,130,0)');
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(tree.cx - tree.half * 0.3, tree.bottom + 30, tree.half * 1.6, tree.half * 0.28, 0, 0, 7); ctx.fill();
+}
+
+// ---------- 3D 트리 ----------
+function drawTrunk(){
+  const w = tree.half * 0.13, y0 = tree.bottom - tree.h * 0.04, y1 = tree.bottom + tree.h * 0.08;
+  const g = ctx.createLinearGradient(tree.cx - w, 0, tree.cx + w, 0);
+  g.addColorStop(0, '#7a5230'); g.addColorStop(0.45, '#5b3a1e'); g.addColorStop(1, '#2e1c0e');
+  ctx.fillStyle = g; ctx.fillRect(tree.cx - w, y0, w * 2, y1 - y0);
+  ctx.fillStyle = '#4a2e17'; ctx.beginPath(); ctx.ellipse(tree.cx, y1, w, w * TILT * 1.5, 0, 0, Math.PI); ctx.fill();
+}
+
+// 빈틈을 메우는 안쪽 원뿔 몸통 (명암 그라디언트로 입체감)
+function drawCore(){
+  const g = ctx.createLinearGradient(tree.cx - tree.half, 0, tree.cx + tree.half, 0);
+  g.addColorStop(0, '#0f4a2a'); g.addColorStop(0.35, '#0d3b22'); g.addColorStop(1, '#03170c');
+  ctx.fillStyle = g;
+  for (let k = 0; k < 3; k++){
+    const p0 = k / 3 + 0.005, p1 = (k + 1) / 3 - 0.005;
+    const r1 = radiusAt(p1) * 0.85, y0 = tree.top + p0 * tree.h, y1 = tree.top + p1 * tree.h, r0 = radiusAt(p0) * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(tree.cx - r0, y0);
+    ctx.lineTo(tree.cx - r1, y1);
+    ctx.ellipse(tree.cx, y1, r1, r1 * TILT, 0, Math.PI, 0, true);
+    ctx.lineTo(tree.cx + r0, y0);
+    ctx.ellipse(tree.cx, y0, r0, r0 * TILT, 0, 0, Math.PI, true);
+    ctx.fill();
+  }
+}
+
+// 빛 방향: 왼쪽 앞 위 (달빛) — 표면 법선과 내적
+function shade(nx, nz, p){
+  const d = Math.max(0, nx * -0.55 + nz * 0.83);
+  return 0.25 + d * 0.75 - p * 0.1;
+}
+
+function drawTuft(q, tf){
+  const s = tf.size * (0.85 + 0.2 * q.nz);
+  const L = shade(q.nx, q.nz, tf.p);
+  const ang = Math.atan2(0.55, q.nx);           // 바깥쪽 + 아래로 처진 가지
+  const len = s * (0.6 + 0.5 * Math.abs(q.nx)), wid = s * 0.42;
+  ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(ang);
+  ctx.fillStyle = `hsl(${tf.hue},58%,${(8 + L * 28).toFixed(1)}%)`;
+  ctx.beginPath(); ctx.ellipse(len * 0.3, 0, len, wid, 0, 0, 7); ctx.fill();
+  // 위쪽 하이라이트 (잎의 결)
+  ctx.fillStyle = `hsl(${tf.hue - 5},55%,${(14 + L * 34).toFixed(1)}%)`;
+  ctx.beginPath(); ctx.ellipse(len * 0.25, -wid * 0.3, len * 0.75, wid * 0.45, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = `hsla(${tf.hue},50%,${(4 + L * 15).toFixed(1)}%,.8)`; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(-len * 0.5, 0); ctx.lineTo(len * 1.1, 0); ctx.stroke();
+  ctx.restore();
+  if (tf.snow){
+    ctx.fillStyle = `rgba(240,248,255,${(0.45 + L * 0.5).toFixed(2)})`;
+    ctx.beginPath(); ctx.ellipse(q.x + q.nx * s * 0.2, q.y - wid * 0.55, len * 0.6, wid * 0.32, 0, 0, 7); ctx.fill();
+  }
+}
+
+function drawBulb(q, b){
+  const facing = Math.max(0, Math.min(1, q.nz * 1.6 + 0.4));
+  const d = Math.hypot(q.x - mouse.x, q.y - mouse.y);
+  const near = mouse.active ? Math.max(0, 1 - d / RADIUS) * facing : 0;
+  b.glow += (near - b.glow) * 0.15;
+  const g = b.glow, depth = 0.55 + 0.45 * facing, sc = 0.75 + 0.35 * facing;
+  const slow = 0.45 + 0.25 * Math.sin(t * 0.05 * b.speed + b.phase);
+  const fast = Math.random() < 0.25 * g ? 1 : 0.6 + 0.4 * Math.sin(t * (0.3 + g * 0.6) * b.speed + b.phase);
+  const intensity = (slow * (1 - g) + (0.7 + 0.6 * fast) * g) * depth;
+  const color = g > 0.55 && Math.sin(t * 0.2 + b.phase) > 0.6 ? COLORS[(Math.floor(t / 6) + (b.phase * 10 | 0)) % COLORS.length] : b.color;
+
+  ctx.globalCompositeOperation = 'lighter';
+  const R = (10 + g * 32 * intensity) * sc;
+  const grad = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, R);
+  grad.addColorStop(0, hexA(color, Math.min(1, intensity)));
+  grad.addColorStop(0.35, hexA(color, 0.35 * intensity));
+  grad.addColorStop(1, hexA(color, 0));
+  ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(q.x, q.y, R, 0, 7); ctx.fill();
+  if (g > 0.3){
+    const L = 6 + g * 22 * intensity;
+    ctx.strokeStyle = hexA('#ffffff', 0.6 * g * intensity); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(q.x - L, q.y); ctx.lineTo(q.x + L, q.y); ctx.moveTo(q.x, q.y - L); ctx.lineTo(q.x, q.y + L); ctx.stroke();
+    if (Math.random() < 0.04 * g) sparks.push(makeSpark(q.x, q.y, color, 1.5));
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#333'; ctx.fillRect(q.x - 1.5 * sc, q.y - 6 * sc, 3 * sc, 3 * sc);
+  ctx.fillStyle = g > 0.2 ? '#fff' : b.color;
+  ctx.beginPath(); ctx.ellipse(q.x, q.y, (2.6 + g * 1.2) * sc, (3.6 + g * 1.4) * sc, 0, 0, 7); ctx.fill();
+}
+
+function drawOrnament(q, o){
+  const r = o.r * (0.8 + 0.3 * Math.max(0, q.nz)), L = shade(q.nx, q.nz, o.p);
+  const x = q.x + Math.sin(t * 0.03 + o.swing) * 1.2, y = q.y;
+  ctx.globalAlpha = 0.45 + 0.55 * L;
+  switch (o.type){
+    case 'ball': {
+      ctx.strokeStyle = '#c9a227'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y - r - 5); ctx.lineTo(x, y - r); ctx.stroke();
+      const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.45, r * 0.05, x, y, r * 1.1);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, o.color); g.addColorStop(1, '#05050a');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,240,200,.55)'; ctx.lineWidth = r * 0.22;               // 반짝이 띠
+      ctx.beginPath(); ctx.ellipse(x, y, r * 0.93, r * 0.28, 0, 0, Math.PI); ctx.stroke();
+      ctx.fillStyle = '#c9a227'; ctx.fillRect(x - r * 0.3, y - r - 1, r * 0.6, 3);
+      if ((t + o.swing * 60 | 0) % 110 < 8){                                             // 반짝 하이라이트
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; const sx = x - r * 0.4, sy = y - r * 0.45, k = r * 0.7;
+        ctx.beginPath(); ctx.moveTo(sx - k, sy); ctx.lineTo(sx + k, sy); ctx.moveTo(sx, sy - k); ctx.lineTo(sx, sy + k); ctx.stroke();
+      }
+      break;
+    }
+    case 'cane': {
+      const s = r * 1.5;
+      ctx.lineCap = 'round'; ctx.lineWidth = r * 0.42;
+      ctx.beginPath(); ctx.moveTo(x + s * 0.3, y + s); ctx.lineTo(x + s * 0.3, y - s * 0.3); ctx.arc(x, y - s * 0.3, s * 0.3, 0, Math.PI, true);
+      ctx.strokeStyle = '#fdfdfd'; ctx.stroke();
+      ctx.setLineDash([r * 0.32, r * 0.32]); ctx.strokeStyle = '#e01e37'; ctx.stroke(); ctx.setLineDash([]);
+      break;
+    }
+    case 'bow': {
+      ctx.fillStyle = '#d62839';
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - r * 0.7, y + r * 1.2); ctx.lineTo(x - r * 0.25, y + r * 1.05); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + r * 0.7, y + r * 1.2); ctx.lineTo(x + r * 0.25, y + r * 1.05); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x - r * 0.6, y - r * 0.1, r * 0.65, r * 0.4, -0.35, 0, 7); ctx.ellipse(x + r * 0.6, y - r * 0.1, r * 0.65, r * 0.4, 0.35, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ff6b7a'; ctx.beginPath(); ctx.ellipse(x - r * 0.65, y - r * 0.2, r * 0.3, r * 0.14, -0.35, 0, 7); ctx.fill();
+      ctx.fillStyle = '#a3142a'; ctx.beginPath(); ctx.arc(x, y - r * 0.05, r * 0.25, 0, 7); ctx.fill();
+      break;
+    }
+    case 'bell': {
+      const g = ctx.createLinearGradient(x - r, 0, x + r, 0);
+      g.addColorStop(0, '#fff2a8'); g.addColorStop(0.4, '#e8b923'); g.addColorStop(1, '#7a5a08');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(x - r * 0.95, y + r * 0.7);
+      ctx.quadraticCurveTo(x - r * 0.75, y - r * 1.05, x, y - r * 1.05);
+      ctx.quadraticCurveTo(x + r * 0.75, y - r * 1.05, x + r * 0.95, y + r * 0.7); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#7a5a08'; ctx.beginPath(); ctx.arc(x + Math.sin(t * 0.1 + o.swing) * r * 0.15, y + r * 0.8, r * 0.22, 0, 7); ctx.fill();
+      ctx.fillStyle = '#2a9d4f'; ctx.beginPath(); ctx.ellipse(x - r * 0.3, y - r * 1.1, r * 0.35, r * 0.15, -0.4, 0, 7); ctx.ellipse(x + r * 0.3, y - r * 1.1, r * 0.35, r * 0.15, 0.4, 0, 7); ctx.fill();
+      ctx.fillStyle = '#e01e37'; ctx.beginPath(); ctx.arc(x, y - r * 1.1, r * 0.16, 0, 7); ctx.fill();
+      break;
+    }
+    case 'star': {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(t * 0.02 + o.swing) * 0.3);
+      for (let i = 0; i < 10; i++){
+        const a0 = i * Math.PI / 5 - Math.PI / 2, a1 = (i + 1) * Math.PI / 5 - Math.PI / 2;
+        const r0 = i % 2 ? r * 0.45 : r * 1.1, r1 = i % 2 ? r * 1.1 : r * 0.45;
+        ctx.fillStyle = i % 2 ? '#c9971c' : '#ffe680';
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a0) * r0, Math.sin(a0) * r0); ctx.lineTo(Math.cos(a1) * r1, Math.sin(a1) * r1); ctx.fill();
+      }
+      ctx.restore();
+      break;
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// 반짝이 구슬 하나 — 광택 + 가끔 별처럼 번쩍
+function drawBead(q, b){
+  const L = shade(q.nx, q.nz, b.p), r = tree.half * 0.017 * (0.8 + 0.3 * Math.max(0, q.nz));
+  const g = ctx.createRadialGradient(q.x - r * 0.35, q.y - r * 0.35, r * 0.1, q.x, q.y, r);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.4, b.color); g.addColorStop(1, shadeHex(b.color, -0.55));
+  ctx.globalAlpha = 0.5 + 0.5 * L;
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, 7); ctx.fill();
+  ctx.globalAlpha = 1;
+  const tw = (t + b.ph) % 160;
+  if (tw < 10 && q.nz > 0){
+    const k = Math.sin(tw / 10 * Math.PI), s = r * (2 + 4 * k);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(255,255,235,${(0.9 * k).toFixed(2)})`; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(q.x - s, q.y); ctx.lineTo(q.x + s, q.y); ctx.moveTo(q.x, q.y - s); ctx.lineTo(q.x, q.y + s); ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+// 벨벳 리본 한 조각
+function drawRibbon(a, b){
+  const nz = (a.nz + b.nz) / 2, L = shade((a.nx + b.nx) / 2, nz, 0.5);
+  const w = tree.half * 0.05 * (0.75 + 0.25 * nz);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = `hsl(352,80%,${(8 + L * 38).toFixed(1)}%)`; ctx.lineWidth = w;
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.strokeStyle = `hsla(45,90%,${(30 + L * 40).toFixed(1)}%,.85)`; ctx.lineWidth = Math.max(1, w * 0.12);   // 금색 테두리
+  ctx.beginPath(); ctx.moveTo(a.x, a.y - w * 0.45); ctx.lineTo(b.x, b.y - w * 0.45); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(a.x, a.y + w * 0.45); ctx.lineTo(b.x, b.y + w * 0.45); ctx.stroke();
+  ctx.strokeStyle = `hsla(352,90%,${(30 + L * 45).toFixed(1)}%,.6)`; ctx.lineWidth = w * 0.22;           // 벨벳 광택
+  ctx.beginPath(); ctx.moveTo(a.x, a.y - w * 0.12); ctx.lineTo(b.x, b.y - w * 0.12); ctx.stroke();
+}
+
+// 트리 스커트 (빨간 벨벳 + 하얀 털 테두리)
+function drawSkirt(){
+  const cx = tree.cx, cy = tree.bottom + tree.h * 0.045, rx = tree.half * 0.9, ry = rx * TILT * 1.35;
+  const g = ctx.createRadialGradient(cx - rx * 0.3, cy - ry * 0.4, 5, cx, cy, rx);
+  g.addColorStop(0, '#c8102e'); g.addColorStop(1, '#5a0613');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#f4f7ff';
+  for (let i = 0; i < 40; i++){
+    const a = i / 40 * Math.PI * 2, px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry;
+    ctx.globalAlpha = Math.sin(a) > 0 ? 1 : 0.8;
+    ctx.beginPath(); ctx.arc(px, py, rx * 0.075, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- 선물 ----------
+const GIFT_MSGS = ['건강 가득 💪', '행복 듬뿍 😊', '사랑 가득 ❤️', '대박 나세요 🍀', '꿈이 이루어지길 ✨', '웃음 가득 😆', '따뜻한 겨울 ☕', '멋진 새해 🎉', '좋은 일만 🌈'];
+// 트리 가지에 매달린 작은 선물 상자들 (트리와 함께 회전)
+function makePresents(){
+  const PAL = [['#d62839', '#ffd84a'], ['#3a86ff', '#ffffff'], ['#2a9d8f', '#ff7ae0'], ['#ffb703', '#d62839'],
+               ['#b44cff', '#ffd84a'], ['#1fbf8f', '#d62839'], ['#e76f51', '#ffffff'], ['#264653', '#e9c46a']];
+  const list = [], N = 14;
+  for (let i = 0; i < N; i++){
+    const p = 0.26 + (i / N) * 0.68;
+    const [color, rib] = PAL[i % PAL.length];
+    const bw = tree.half * (0.14 + Math.random() * 0.04) * (0.7 + p * 0.45);
+    list.push({p, a: i * 2.39996 + 1.1, rf: 1.08, bw, bh: bw * (0.8 + Math.random() * 0.45),
+               color, rib, shape: i % 4 === 2 ? 'round' : 'box', open: 0, msg: '', hover: 0, nz: 0, z: 0});
+  }
+  return list;
+}
+
+// 열린 선물의 덕담은 트리 위에 따로 그림 (가지에 가려지지 않게)
+function drawGiftMessages(){
+  for (const pr of presents){
+    if (pr.open <= 0) continue;
+    const a = Math.min(1, pr.open / 40), rise = (420 - pr.open) * 0.12;
+    ctx.globalAlpha = a; ctx.textAlign = 'center';
+    ctx.font = `bold ${Math.max(16, tree.half * 0.085)}px "Malgun Gothic",sans-serif`;
+    ctx.fillStyle = '#000'; ctx.fillText(pr.msg, pr.x + 2, pr.y - pr.h - 24 - rise + 2);
+    ctx.fillStyle = '#fff3a8'; ctx.fillText(pr.msg, pr.x, pr.y - pr.h - 24 - rise);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function presentHit(pr, x, y){
+  return x > pr.x - pr.w / 2 && x < pr.x + pr.w / 2 + pr.d && y > pr.y - pr.h - pr.d && y < pr.y;
+}
+
+function drawBow(x, y, w, rib){
+  ctx.fillStyle = rib;
+  ctx.beginPath(); ctx.ellipse(x - w * 0.17, y - 5, w * 0.2, w * 0.1, -0.5, 0, 7); ctx.ellipse(x + w * 0.17, y - 5, w * 0.2, w * 0.1, 0.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x, y - 2); ctx.lineTo(x - w * 0.15, y + w * 0.12); ctx.lineTo(x - w * 0.05, y + w * 0.1); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x, y - 2); ctx.lineTo(x + w * 0.15, y + w * 0.12); ctx.lineTo(x + w * 0.05, y + w * 0.1); ctx.fill();
+  ctx.fillStyle = shadeHex(rib, -0.25); ctx.beginPath(); ctx.arc(x, y - 4, w * 0.06, 0, 7); ctx.fill();
+}
+
+// 3D 위치에 맞춰 선물 크기·위치를 정하고 그림 (매달린 끈 포함)
+function drawTreeGift(q, pr){
+  const facing = Math.max(0, Math.min(1, q.nz * 1.6 + 0.4)), sc = 0.75 + 0.35 * Math.max(0, q.nz);
+  pr.nz = q.nz; pr.z = q.z;
+  pr.w = pr.bw * sc; pr.h = pr.bh * sc; pr.d = pr.w * 0.32 * (0.3 + 0.7 * Math.abs(q.nx) + 0.3 * q.nz);
+  pr.x = q.x - pr.d / 2; pr.y = q.y + pr.h + pr.w * 0.25;
+  ctx.globalAlpha = 0.45 + 0.55 * facing;
+  ctx.strokeStyle = '#d9b26a'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(q.x, q.y - 4); ctx.lineTo(pr.x + pr.d / 2, pr.y - pr.h - pr.d * 0.4); ctx.stroke();
+  drawPresent(pr);
+}
+
+function drawPresent(pr){
+  const hit = mouse.active && pr.nz > 0.1 && presentHit(pr, mouse.x, mouse.y);
+  pr.hover += ((hit ? 1 : 0) - pr.hover) * 0.15;
+  if (pr.open > 0) pr.open--;
+  const {w, h, d, color: c, rib} = pr, bodyH = h * 0.8;
+  const prog = pr.open > 0 ? Math.min(1, (420 - pr.open) / 14) * Math.min(1, pr.open / 30) : 0;  // 뚜껑 열림 정도
+  const lift = prog * h * 0.7, lidRot = prog * -0.45;
+
+  ctx.save(); ctx.translate(pr.x, pr.y); ctx.rotate(Math.sin(t * 0.45) * 0.07 * pr.hover);
+
+  if (pr.shape === 'box'){
+    ctx.fillStyle = c; ctx.fillRect(-w / 2, -bodyH, w, bodyH);
+    ctx.fillStyle = shadeHex(c, -0.38);
+    ctx.beginPath(); ctx.moveTo(w / 2, -bodyH); ctx.lineTo(w / 2 + d, -bodyH - d * 0.6); ctx.lineTo(w / 2 + d, -d * 0.6); ctx.lineTo(w / 2, 0); ctx.fill();
+    ctx.fillStyle = rib; ctx.fillRect(-w * 0.08, -bodyH, w * 0.16, bodyH);
+    ctx.fillStyle = shadeHex(rib, -0.3);
+    ctx.beginPath(); ctx.moveTo(w / 2, -bodyH * 0.55); ctx.lineTo(w / 2 + d, -bodyH * 0.55 - d * 0.6); ctx.lineTo(w / 2 + d, -bodyH * 0.4 - d * 0.6); ctx.lineTo(w / 2, -bodyH * 0.4); ctx.fill();
+    if (prog > 0){ // 안쪽
+      ctx.fillStyle = shadeHex(c, -0.6);
+      ctx.beginPath(); ctx.moveTo(-w / 2, -bodyH); ctx.lineTo(-w / 2 + d, -bodyH - d * 0.6); ctx.lineTo(w / 2 + d, -bodyH - d * 0.6); ctx.lineTo(w / 2, -bodyH); ctx.fill();
+      giftGlow(d / 2, -bodyH - d * 0.3, w, prog);
+    }
+    ctx.save(); ctx.translate(-w / 2, -bodyH - lift); ctx.rotate(lidRot); ctx.translate(w / 2, bodyH);
+    const lh = h - bodyH, lw = w + 4;
+    ctx.fillStyle = shadeHex(c, 0.08); ctx.fillRect(-lw / 2, -h, lw, lh);
+    ctx.fillStyle = shadeHex(c, -0.3);
+    ctx.beginPath(); ctx.moveTo(lw / 2, -h); ctx.lineTo(lw / 2 + d, -h - d * 0.6); ctx.lineTo(lw / 2 + d, -h + lh - d * 0.6); ctx.lineTo(lw / 2, -h + lh); ctx.fill();
+    ctx.fillStyle = shadeHex(c, 0.3);
+    ctx.beginPath(); ctx.moveTo(-lw / 2, -h); ctx.lineTo(-lw / 2 + d, -h - d * 0.6); ctx.lineTo(lw / 2 + d, -h - d * 0.6); ctx.lineTo(lw / 2, -h); ctx.fill();
+    ctx.fillStyle = rib; ctx.fillRect(-w * 0.08, -h, w * 0.16, lh);
+    ctx.beginPath(); ctx.moveTo(-w * 0.08, -h); ctx.lineTo(-w * 0.08 + d, -h - d * 0.6); ctx.lineTo(w * 0.08 + d, -h - d * 0.6); ctx.lineTo(w * 0.08, -h); ctx.fill();
+    drawBow(d / 2, -h - d * 0.3, w, rib);
+    ctx.restore();
+  } else { // 원통형 모자 상자
+    const ry = w * 0.16;
+    const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+    g.addColorStop(0, shadeHex(c, 0.2)); g.addColorStop(0.35, c); g.addColorStop(1, shadeHex(c, -0.5));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, w / 2, ry, 0, 0, Math.PI); ctx.lineTo(-w / 2, -bodyH); ctx.lineTo(w / 2, -bodyH); ctx.closePath(); ctx.fill();
+    ctx.fillRect(-w / 2, -bodyH, w, bodyH);
+    ctx.fillStyle = rib; ctx.fillRect(-w * 0.07, -bodyH, w * 0.14, bodyH + ry * 0.9);
+    if (prog > 0){
+      ctx.fillStyle = shadeHex(c, -0.6); ctx.beginPath(); ctx.ellipse(0, -bodyH, w / 2, ry, 0, 0, 7); ctx.fill();
+      giftGlow(0, -bodyH, w, prog);
+    }
+    ctx.save(); ctx.translate(-w / 2, -bodyH - lift); ctx.rotate(lidRot); ctx.translate(w / 2, bodyH);
+    const lw = w / 2 + 2, lh = h - bodyH;
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, -bodyH, lw, ry, 0, 0, Math.PI); ctx.lineTo(-lw, -h); ctx.lineTo(lw, -h); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = shadeHex(c, 0.28); ctx.beginPath(); ctx.ellipse(0, -h, lw, ry, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = rib; ctx.fillRect(-w * 0.07, -h, w * 0.14, lh + ry);
+    ctx.beginPath(); ctx.ellipse(0, -h, w * 0.07, ry, 0, 0, 7); ctx.fill();
+    drawBow(0, -h, w, rib);
+    ctx.restore();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+function giftGlow(x, y, w, k){
+  ctx.globalCompositeOperation = 'lighter';
+  const R = w * 1.4, g = ctx.createRadialGradient(x, y, 0, x, y - w * 0.4, R);
+  g.addColorStop(0, `rgba(255,230,140,${0.8 * k})`); g.addColorStop(1, 'rgba(255,200,80,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y - w * 0.4, R, 0, 7); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawGarland(a, b){
+  const L = shade((a.nx + b.nx) / 2, (a.nz + b.nz) / 2, 0.5);
+  ctx.strokeStyle = `rgba(${(200 * L + 40) | 0},${(160 * L + 30) | 0},${(60 * L + 10) | 0},.9)`;
+  ctx.lineWidth = 1.6 * (0.8 + 0.3 * Math.max(0, (a.nz + b.nz) / 2));
+  ctx.beginPath(); ctx.moveTo(a.x, a.y);
+  ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 + 6, b.x, b.y); ctx.stroke();
+}
+
+function drawTree(){
+  drawTrunk();
+  drawSkirt();
+  // 모든 요소를 3D 투영 후 깊이순 정렬 → 뒤에서부터 그리기
+  const items = [];
+  const rq = ribbon.map(r => proj(r.p, r.a, 1.0));
+  for (let i = 1; i < rq.length; i++){
+    const z = (rq[i].z + rq[i - 1].z) / 2;
+    if (z > -tree.half * 0.3) items.push({z: z + 0.3, kind: 4, q: rq[i - 1], o: rq[i]});
+  }
+  for (const tf of tufts){
+    const q = proj(tf.p, tf.a, tf.rf);
+    if (q.nz < -0.45) continue; // 몸통에 완전히 가려지는 뒷면 생략
+    items.push({z: q.z, kind: 0, q, o: tf});
+  }
+  const bq = bulbs.map(b => proj(b.p, b.a, b.rf));
+  bulbs.forEach((b, i) => {
+    items.push({z: bq[i].z + 1, kind: 1, q: bq[i], o: b});
+    if (i) items.push({z: (bq[i].z + bq[i - 1].z) / 2 + 0.5, kind: 3, q: bq[i - 1], o: bq[i]});
+  });
+  for (const o of ornaments){ const q = proj(o.p, o.a, o.rf); items.push({z: q.z + 0.5, kind: 2, q, o}); }
+  for (const pr of presents){ const q = proj(pr.p, pr.a, pr.rf); items.push({z: q.z + 0.8, kind: 5, q, o: pr}); }
+  for (const b of beads){ const q = proj(b.p, b.a, b.rf); if (q.nz > -0.5) items.push({z: q.z + 0.4, kind: 6, q, o: b}); }
+  items.sort((a, b) => a.z - b.z);
+
+  let coreDrawn = false;
+  for (const it of items){
+    if (!coreDrawn && it.z >= -tree.half * 0.05){ drawCore(); coreDrawn = true; }
+    if (it.kind === 0) drawTuft(it.q, it.o);
+    else if (it.kind === 1) drawBulb(it.q, it.o);
+    else if (it.kind === 2) drawOrnament(it.q, it.o);
+    else if (it.kind === 4) drawRibbon(it.q, it.o);
+    else if (it.kind === 5) drawTreeGift(it.q, it.o);
+    else if (it.kind === 6) drawBead(it.q, it.o);
+    else drawGarland(it.q, it.o);
+  }
+  if (!coreDrawn) drawCore();
+}
+
+function drawStar(){
+  const x = tree.cx, y = tree.top - 4;
+  const d = Math.hypot(x - mouse.x, y - mouse.y);
+  const near = mouse.active ? Math.max(0, 1 - d / 180) : 0;
+  starPower += (near - starPower) * 0.1;
+  const pulse = 1 + 0.08 * Math.sin(t * 0.08) + starPower * 0.35;
+  ctx.globalCompositeOperation = 'lighter';
+  const R = 50 + starPower * 70;
+  const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+  g.addColorStop(0, 'rgba(255,230,120,.8)'); g.addColorStop(1, 'rgba(255,200,60,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(t * 0.01);
+  ctx.strokeStyle = `rgba(255,240,180,${0.15 + starPower * 0.4})`; ctx.lineWidth = 2;
+  for (let i = 0; i < 12; i++){ ctx.rotate(Math.PI / 6); ctx.beginPath(); ctx.moveTo(0, 18); ctx.lineTo(0, 40 + starPower * 60 + (i % 2) * 15); ctx.stroke(); }
+  ctx.restore();
+  ctx.globalCompositeOperation = 'source-over';
+  // 별도 트리와 함께 회전 (가로 폭이 줄었다 늘었다)
+  const turn = Math.cos(rot * 2);
+  ctx.save(); ctx.translate(x, y); ctx.scale(pulse * (0.35 + 0.65 * Math.abs(turn)), pulse);
+  // 입체 별: 면마다 밝고 어두운 금색을 번갈아 칠함
+  const pts = [];
+  for (let i = 0; i <= 10; i++){ const r = i % 2 ? 9 : 22, a = i * Math.PI / 5 - Math.PI / 2; pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
+  const flip = turn > 0;
+  for (let i = 0; i < 10; i++){
+    ctx.fillStyle = (i % 2 === 0) === flip ? '#fff0a0' : '#d9a21b';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[i + 1][0], pts[i + 1][1]); ctx.fill();
+  }
+  ctx.strokeStyle = '#fff6c8'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.closePath(); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 3, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+function drawText(){
+  const size = Math.max(34, Math.min(76, W * 0.065));
+  ctx.textAlign = 'center';
+  ctx.font = `italic bold ${size}px "Segoe Script","Brush Script MT","Comic Sans MS",cursive`;
+  ctx.shadowColor = 'rgba(255,210,90,.8)'; ctx.shadowBlur = 18 + 10 * Math.sin(t * 0.05);
+  const g = ctx.createLinearGradient(W / 2 - 250, 0, W / 2 + 250, 0);
+  g.addColorStop(0, '#ffd84a'); g.addColorStop(0.5, '#fff6cf'); g.addColorStop(1, '#ff9d6b');
+  ctx.fillStyle = g;
+  ctx.fillText('Merry Christmas', W / 2, H * 0.1 + size * 0.2);
+  ctx.shadowBlur = 0;
+  ctx.font = `${Math.max(15, size * 0.32)}px "Malgun Gothic",sans-serif`;
+  ctx.fillStyle = '#1d3a6b';
+  ctx.fillText('따뜻하고 행복한 크리스마스 보내세요 🎁', W / 2, H - 46);
+  if (wishShown > 0){
+    ctx.globalAlpha = Math.min(1, wishShown / 40);
+    ctx.font = `bold ${Math.max(18, size * 0.42)}px "Malgun Gothic",sans-serif`;
+    ctx.fillStyle = '#fff3a8'; ctx.shadowColor = '#ffcc33'; ctx.shadowBlur = 15;
+    ctx.fillText('⭐ 소원이 이루어지길! Happy New Year ⭐', W / 2, tree.top - 50);
+    ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  }
+}
+
+function drawSnow(){
+  ctx.fillStyle = '#fff';
+  for (const f of snow){
+    f.sway += 0.02;
+    const dx = f.x - mouse.x, dy = f.y - mouse.y, d = Math.hypot(dx, dy);
+    if (mouse.active && d < 90 && d > 0){ f.vx += dx / d * 0.35; f.y += dy / d * 0.6; }
+    f.vx *= 0.94;
+    f.x += Math.sin(f.sway) * 0.4 + f.vx; f.y += f.vy;
+    if (f.y > H + 5 || f.x < -20 || f.x > W + 20) Object.assign(f, newFlake(false));
+    ctx.globalAlpha = 0.35 + f.depth * 0.6;
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function makeSpark(x, y, color, spd){
+  const a = Math.random() * 6.28, s = (0.5 + Math.random() * 3) * spd;
+  return {x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 40 + Math.random() * 40, max: 80, color, r: 1 + Math.random() * 2.2};
+}
+function drawSparks(){
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = sparks.length - 1; i >= 0; i--){
+    const p = sparks[i];
+    p.x += p.vx; p.y += p.vy; p.vy += 0.03; p.vx *= 0.98; p.vy *= 0.98;
+    const a = p.life / p.max;
+    ctx.fillStyle = hexA(p.color, a);
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.5 + a), 0, 7); ctx.fill();
+    if (--p.life <= 0) sparks.splice(i, 1);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function hexA(hex, a){
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
+}
+function shadeHex(hex, k){
+  const n = parseInt(hex.slice(1), 16), f = v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k);
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+
+// ---------- 소리 ----------
+let actx;
+function chime(big){
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const notes = big ? [659, 784, 988, 1319] : [[1047, 1175, 1319, 1568][Math.floor(Math.random() * 4)]];
+    notes.forEach((f, i) => {
+      const o = actx.createOscillator(), g = actx.createGain(), st = actx.currentTime + i * 0.12;
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(0.12, st + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, st + 1.2);
+      o.connect(g).connect(actx.destination); o.start(st); o.stop(st + 1.3);
+    });
+  } catch (e) {}
+}
+
+// ---------- 입력 ----------
+function setMouse(x, y){ mouse.x = x; mouse.y = y; mouse.active = true; }
+function pointerDown(x){ drag = {x0: x, last: x, moved: 0}; cv.classList.add('drag'); }
+function pointerMove(x, y){
+  setMouse(x, y);
+  if (drag){ const dx = x - drag.last; drag.last = x; drag.moved += Math.abs(dx); rotVel = dx * 0.006; rot += dx * 0.006; }
+}
+function pointerUp(x, y){
+  if (!drag) return;
+  const wasClick = drag.moved < 6;
+  drag = null; cv.classList.remove('drag');
+  if (wasClick) burst(x, y);
+}
+function burst(x, y){
+  // 선물 클릭 → 뚜껑이 열리고 덕담이 나옴 (앞쪽 선물부터 검사)
+  const hits = presents.filter(pr => pr.nz > 0.1 && presentHit(pr, x, y)).sort((p1, p2) => p2.z - p1.z);
+  for (const pr of hits.slice(0, 1)){
+    if (pr.open <= 0){
+      pr.open = 420; pr.msg = GIFT_MSGS[Math.floor(Math.random() * GIFT_MSGS.length)];
+      const cx = pr.x + pr.d / 2, cy = pr.y - pr.h;
+      for (let k = 0; k < 90; k++){ const sp = makeSpark(cx, cy, COLORS[k % COLORS.length], 1.8); sp.vy -= 2.5; sparks.push(sp); }
+      chime(true);
+    }
+    document.getElementById('hint').style.opacity = 0;
+    return;
+  }
+  const onStar = Math.hypot(x - tree.cx, y - (tree.top - 4)) < 40;
+  const n = onStar ? 160 : 45;
+  for (let i = 0; i < n; i++) sparks.push(makeSpark(x, y, COLORS[Math.floor(Math.random() * COLORS.length)], onStar ? 2.2 : 1.3));
+  if (onStar){ wishShown = 300; bulbs.forEach(b => b.glow = 1); rotVel = 0.12; }
+  chime(onStar);
+  document.getElementById('hint').style.opacity = 0;
+}
+cv.addEventListener('mousedown', e => pointerDown(e.clientX));
+addEventListener('mousemove', e => pointerMove(e.clientX, e.clientY));
+addEventListener('mouseup', e => pointerUp(e.clientX, e.clientY));
+document.addEventListener('mouseout', e => { if (!e.relatedTarget) mouse.active = false; });
+cv.addEventListener('touchstart', e => { const p = e.touches[0]; setMouse(p.clientX, p.clientY); pointerDown(p.clientX); }, {passive: true});
+cv.addEventListener('touchmove', e => { const p = e.touches[0]; pointerMove(p.clientX, p.clientY); }, {passive: true});
+cv.addEventListener('touchend', e => { const p = e.changedTouches[0]; pointerUp(p.clientX, p.clientY); mouse.active = false; });
+
+// ---------- 루프 ----------
+function loop(){
+  t++;
+  if (wishShown > 0) wishShown--;
+  if (!drag){ rotVel += (AUTO_SPIN - rotVel) * 0.02; rot += rotVel; }
+  drawBackground();
+  drawSanta();
+  drawTree();
+  drawStar();
+  drawGiftMessages();
+  drawSparks();
+  drawSnow();
+  drawText();
+  requestAnimationFrame(loop);
+}
+addEventListener('resize', resize);
+resize();
+loop();
+</script>
+</body>
+</html>
