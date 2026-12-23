@@ -42,7 +42,7 @@ const WEAPONS = [
   {name: '대형탄', r: 58, dmg: 55, ammo: 2,        color: '#ff6b4a'},
 ];
 
-let ground, player, enemy, shell, particles, texts, wind, turn, state = 'start';
+let ground, player, enemy, shell, particles = [], texts = [], wind, turn, state = 'start';
 let stage = 1, score = 0, hiScore = +localStorage.getItem('cannonHi') || 0;
 let mouse = {x: 300, y: 200}, shake = 0, timer = 0, weaponIdx = 0, ammo = [], aiPlan = null, frame = 0;
 const keys = {};
